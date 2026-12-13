@@ -125,6 +125,7 @@ Being exact about this matters more than sounding complete.
 | Live capture, `/dev/unsnarl`, `knotlab` behaviour on QNX 8.0 | **Captured on target:** see `evidence/` once recorded with `run-scenario.sh` (frames are labelled `source=procfs` and carry real `capture_us`) |
 | Lab scenarios on QNX 8.0 x86_64 (QEMU, 8 vCPU), 20 ms sampling, 1000 frames each | **Measured:** `healthy` and `inherit` 1000/1000 `OK`; `mutex` 1000/1000 `DEADLOCK`; `deadlock` reached `DEADLOCK` after a latent-cycle warning; `inversion` raised `NO_INHERIT` in 1000/1000 frames and `INVERSION` in 219; every frame re-derived identically by the host (7000/7000) |
 | Unscoped watch of the whole QNX 8.0 image, 60 s | **Measured:** 600/600 `OK` after two fixes (procnto's prio-0 idle threads were blamed for inversions; resource-manager reads were timed as lost replies). Before the fixes the same system gave 594 false-alarm frames |
+| Same scenarios on QNX 8.0 **aarch64le** (QEMU `virt`, 4 emulated Cortex-A57), `scripts/arm/run-arm.sh` | **Measured:** `healthy`/`inherit` 1000/1000 `OK`; `mutex` 1000/1000 `DEADLOCK`; `deadlock` warned 7.9 s before the `DEADLOCK`; `inversion` `NO_INHERIT` in 1000/1000 frames and `INVERSION` in 58 (UI round trip 71-80 ms vs 20 ms with inheritance); whole Arm system 300/300 `OK`; `/dev/unsnarl` served a report; 7300/7300 frames re-derived identically on the host |
 | Deadlock planted in the full system | **Measured:** 269 threads per frame, `LATENT_CYCLE` at 3.3 s, `DEADLOCK` at 12.0 s, no finding named a non-lab process, 600/600 verified |
 
 ## Limitations
@@ -135,7 +136,7 @@ Being exact about this matters more than sounding complete.
 - **Deferred replies.** Servers that hold requests on purpose are recognised by the `_NTO_CHF_UNBLOCK` flag on their channel and are not timed. The price: a genuinely lost reply inside such a resource manager is not reported either.
 - **Condvars and semaphores** have no owner, so a stuck one cannot be blamed on anyone. `-c ms` reports how long a thread has waited and nothing more.
 - **Needs root**, like `pidin`. Reading another process's thread states, channels and mutex words goes through `/proc/<pid>/ctl` and `/proc/<pid>/as`, which QNX only opens to root (or a process granted the matching procmgr abilities). This is the OS protecting other processes and is not worked around.
-- **Tested on x86_64 only.** The aarch64le binary is built with `-Werror` from the same code, but it has not been run on Arm hardware or an Arm emulator.
+- **Arm was emulated, not real hardware.** The aarch64le run used QEMU's `virt` board with emulated Cortex-A57 cores (no disk or network driver, so the binaries ride in the boot image and the evidence leaves over the serial console). It has not been run on a physical Arm board.
 - **Whole-system run.** On the QNX 8.0 QEMU quickstart image (34 processes, about 255 threads, 61 channels) a 60 s unscoped watch under SSH copies and disk writes gave 600/600 `OK` frames, and a deadlock planted among those threads was still found in the same run (see below). That is one image, not a field study.
 
 ## Layout
