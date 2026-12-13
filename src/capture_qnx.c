@@ -195,6 +195,19 @@ int us_capture(us_snapshot_t *s, const char *prefix)
             default: break;
             }
         }
+        /* the process's channels and their flags: a fixed-priority channel
+         * (_NTO_CHF_FIXED_PRIORITY) means its receivers never inherit */
+        if (s->nthreads > first) {
+            procfs_channel chs[64];
+            int nch = 0;
+            if (devctl(fd, DCMD_PROC_CHANNELS, chs, sizeof chs, &nch) == EOK) {
+                if (nch > 64) nch = 64;
+                for (int c = 0; c < nch && s->nchannels < US_MAX_CHANNELS; c++) {
+                    us_channel_t *uc = &s->ch[s->nchannels++];
+                    uc->pid = pid; uc->chid = (int32_t)chs[c].chid; uc->flags = chs[c].flags;
+                }
+            }
+        }
         close(fd);
         for (int k = 0; k < nsync; k++)
             s->t[sync_idx[k]].on_tid = mutex_owner(pid, sync_addr[k], s, first, s->nthreads);
@@ -227,4 +240,6 @@ void us_write_snapshot_text(FILE *o, const us_snapshot_t *s)
                 (int)t->pid, (int)t->tid, t->name, t->prio, t->rprio, us_state_name(t->state),
                 (int)t->on_pid, (int)t->on_tid, (int)t->on_chid);
     }
+    for (int i = 0; i < s->nchannels; i++)
+        fprintf(o, "C pid=%d chid=%d flags=%#x\n", (int)s->ch[i].pid, (int)s->ch[i].chid, (unsigned)s->ch[i].flags);
 }

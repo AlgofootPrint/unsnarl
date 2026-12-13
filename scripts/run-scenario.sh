@@ -14,7 +14,7 @@ echo "== $S: running for $T s"
 ./knotlab $S > evidence/$S.lab.log 2>&1 &
 LAB=$!
 sleep 1
-./unsnarl watch -j -i 100 -p knot- -r ranks.conf -n $((T * 10)) -o evidence/$S.snap > evidence/$S.ndjson
+./unsnarl watch -j -i 20 -p knot- -r ranks.conf -n $((T * 50)) -o evidence/$S.snap > evidence/$S.ndjson
 kill -INT $LAB 2>/dev/null
 sleep 1
 echo "== last report:"

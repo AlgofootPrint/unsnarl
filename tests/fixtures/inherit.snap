@@ -6,3 +6,4 @@ T pid=4103 tid=1 name=knot-fusion prio=40 rprio=10 state=RUNNING on_pid=0 on_tid
 T pid=4106 tid=1 name=knot-hog prio=25 rprio=25 state=READY on_pid=0 on_tid=0 on_chid=0
 T pid=4106 tid=2 name=knot-hog prio=25 rprio=25 state=RUNNING on_pid=0 on_tid=0 on_chid=0
 T pid=4106 tid=3 name=knot-hog prio=25 rprio=25 state=SIGWAIT on_pid=0 on_tid=0 on_chid=0
+C pid=4103 chid=1 flags=0x0

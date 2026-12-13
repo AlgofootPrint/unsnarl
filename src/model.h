@@ -20,6 +20,11 @@
 #define US_MAX_PEDGES   2048    /* accumulated process-level send edges */
 #define US_MAX_FINDINGS 256
 #define US_MAX_CHAIN    16
+#define US_MAX_CHANNELS 2048    /* server channels per snapshot */
+#define US_MAX_HAZARDS  256     /* remembered no-inheritance channels */
+
+#define US_CHF_FIXED_PRIORITY 0x0001u   /* = _NTO_CHF_FIXED_PRIORITY: no priority inheritance */
+#define US_CHF_UNBLOCK        0x0002u   /* = _NTO_CHF_UNBLOCK: server is built to hold requests */
 
 /* Thread states we distinguish. Names match QNX pidin vocabulary. */
 typedef enum {
@@ -49,12 +54,21 @@ typedef struct {
     int32_t   on_chid;             /* SEND/REPLY: channel id; RECEIVE: own chid */
 } us_thread_t;
 
+/* A server channel and its creation flags (DCMD_PROC_CHANNELS on QNX). */
+typedef struct {
+    int32_t   pid;
+    int32_t   chid;
+    uint32_t  flags;               /* US_CHF_FIXED_PRIORITY: receivers do not inherit */
+} us_channel_t;
+
 typedef struct {
     uint64_t     ts_ns;            /* CLOCK_MONOTONIC at capture */
     char         source[24];       /* "procfs", "fixture", ... */
     uint32_t     capture_us;       /* time the collector spent, 0 if unknown */
     int          nthreads;
     us_thread_t  t[US_MAX_THREADS];
+    int          nchannels;
+    us_channel_t ch[US_MAX_CHANNELS];
 } us_snapshot_t;
 
 typedef enum {
@@ -67,7 +81,11 @@ typedef enum {
     F_OWNER_UNKNOWN,       /* MUTEX wait whose owner could not be read         */
     F_LATENT_CYCLE,        /* cycle in the accumulated send graph (QNX send-
                               hierarchy violation) - a deadlock waiting to happen */
-    F_RANK_VIOLATION       /* send goes down/sideways in a declared hierarchy  */
+    F_RANK_VIOLATION,      /* send goes down/sideways in a declared hierarchy  */
+    F_NO_INHERIT           /* a higher-priority client was seen calling a server
+                              whose channel turns priority inheritance off
+                              (_NTO_CHF_FIXED_PRIORITY): an inversion hazard,
+                              remembered once seen                             */
 } us_kind_t;
 
 const char *us_kind_name(us_kind_t k);
@@ -93,6 +111,13 @@ typedef struct {
 
 typedef struct { char name[US_NAME_MAX]; int rank; } us_rank_t;
 
+/* A fixed-priority channel seen serving a client that outranks the server. */
+typedef struct {
+    int32_t  srv_pid, chid, cli_pid;
+    int      srv_prio, cli_prio;
+    char     srv_name[US_NAME_MAX], cli_name[US_NAME_MAX];
+} us_hazard_t;
+
 /* Long-lived analyser state carried between snapshots (watch mode). */
 typedef struct {
     int         npedges;
@@ -103,6 +128,10 @@ typedef struct {
     int         nranks;
     us_rank_t   ranks[128];
     uint64_t    long_block_ns;      /* threshold for F_LONG_BLOCK, 0 = off */
+    uint64_t    sync_block_ns;      /* same for CONDVAR/SEM waits, 0 = off (default):
+                                       idle worker pools wait on condvars forever */
+    int         nhz;
+    us_hazard_t hz[US_MAX_HAZARDS];
     uint64_t    nsnap;
 } us_history_t;
 

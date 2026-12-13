@@ -25,7 +25,8 @@ Unsnarl reads every thread's kernel blocking state through QNX procfs (the same 
 | `LOST_REPLY` | REPLY-blocked on a server whose threads have all gone back to RECEIVE. The server received the message and never called `MsgReply()`. | warning |
 | `LATENT_CYCLE` | The send graph accumulated over time contains a cycle (send-hierarchy violation). | warning |
 | `RANK_VIOLATION` | A send goes down or sideways in a declared hierarchy (`lab/ranks.conf`). | warning |
-| `LONG_BLOCK` | Blocked on the same target for longer than a threshold (default 2 s). | warning |
+| `NO_INHERIT` | A client was seen calling a server on a `_NTO_CHF_FIXED_PRIORITY` channel while outranking it. The kernel will not lift the server, so any mid-priority load can starve the client. Read from the channel's flags (`DCMD_PROC_CHANNELS`) and remembered once seen, so it does not depend on catching the starvation in a sample. | warning |
+| `LONG_BLOCK` | Blocked on the same target for longer than a threshold (`-l`, default 2 s). REPLY waits on a channel created with `_NTO_CHF_UNBLOCK` (resource managers that hold requests on purpose, like a console read) are exempt. With `-c ms`, CONDVAR and SEM waits longer than that are reported too (off by default: idle worker pools wait on condvars forever). | warning |
 | `OWNER_UNKNOWN` | A mutex wait whose owner could not be read. The verdict becomes `INCOMPLETE`, never `OK`. | info |
 
 The model is in [docs/ANALYSIS.md](docs/ANALYSIS.md). In short, the deadlocked set is the greatest fixed point of "waiting, and every target is also in the set". A server process with even one free thread breaks the cycle (OR-model), and a wait on a process outside the snapshot counts as free. So Unsnarl can miss a deadlock it cannot see, but it never reports one it cannot prove.
@@ -33,7 +34,7 @@ The model is in [docs/ANALYSIS.md](docs/ANALYSIS.md). In short, the deadlocked s
 ## Quick verify (no QNX needed, about 1 minute)
 
 ```sh
-make test                                              # build the portable analyser, run 12 fixtures + 4 tamper drills
+make test                                              # build the portable analyser, run 17 fixtures + 4 tamper drills
 python3 host/unsnarl.py verify docs/samples/deadlock.ndjson   # recompute every verdict independently
 python3 host/unsnarl.py live --replay docs/samples/deadlock.ndjson   # open http://127.0.0.1:8765
 ```
@@ -41,7 +42,7 @@ python3 host/unsnarl.py live --replay docs/samples/deadlock.ndjson   # open http
 `make test` runs the C analyser (`src/analyse.c`) and a **second, independent implementation** in Python (`host/unsnarl.py`, standard library only, no shared code) on every fixture. It checks that they agree record by record and that each verdict matches `tests/expected.json`. It then forges, deletes or edits evidence and checks that `verify` rejects each one. Expected output:
 
 ```
-12/12 fixtures pass
+17/17 fixtures pass
 tamper drill                 caught
   verdict forged to OK       yes
   one finding deleted        yes
@@ -94,7 +95,7 @@ One binary, many roles, all talking raw QNX IPC (`ChannelCreate`, `ConnectAttach
 | `healthy` | sends go up the hierarchy | `OK` |
 | `latent` | logger also queries planner from a second thread: a send cycle that has not locked up | `RISK` (`LATENT_CYCLE`, `RANK_VIOLATION`) |
 | `deadlock` | same, plus a log-rotation handler that calls planner while planner waits on logger | `DEADLOCK` at the 40th logged request (about 10 s), after the latent warning |
-| `inversion` | prio-40 client, server on a `_NTO_CHF_FIXED_PRIORITY` channel at prio 10, prio-25 CPU hog | `INVERSION` |
+| `inversion` | prio-40 client, server on a `_NTO_CHF_FIXED_PRIORITY` channel at prio 10, prio-25 CPU hog | `NO_INHERIT` from the first call, `INVERSION` whenever a sample catches the starvation |
 | `inherit` | same load on a default channel: the kernel inherits priority | `OK` (contrast case) |
 | `lostreply` | lidar drops request #6 without `MsgReply()` | `RISK` (`LOST_REPLY` + `LONG_BLOCK`s) |
 | `mutex` | two threads take two mutexes in opposite order | `DEADLOCK` (or `INCOMPLETE` if the owner is unreadable) |
@@ -105,7 +106,7 @@ One binary, many roles, all talking raw QNX IPC (`ChannelCreate`, `ConnectAttach
 
 | File | QNX-specific code |
 |---|---|
-| `src/capture_qnx.c` | `/proc/<pid>/ctl` + `devctl(DCMD_PROC_TIDSTATUS)` per thread; `procfs_status.blocked.{connect,channel,join,sync}`; mutex owner read from `/proc/<pid>/as` (`sync_t.__owner`); `/proc/<pid>/exefile`; capture cost timed with `ClockCycles()` / `SYSPAGE_ENTRY(qtime)->cycles_per_sec` |
+| `src/capture_qnx.c` | `/proc/<pid>/ctl` + `devctl(DCMD_PROC_TIDSTATUS)` per thread; `devctl(DCMD_PROC_CHANNELS)` for each server channel's flags; `procfs_status.blocked.{connect,channel,join,sync}`; mutex owner read from `/proc/<pid>/as` (`sync_t.__owner`); `/proc/<pid>/exefile`; capture cost timed with `ClockCycles()` / `SYSPAGE_ENTRY(qtime)->cycles_per_sec` |
 | `src/unsnarl.c` | sampling driven by a kernel timer delivering pulses (`ChannelCreate`, `ConnectAttach`, `SIGEV_PULSE_INIT`, `timer_create`, `MsgReceivePulse`); `/dev/unsnarl` resource manager (`resmgr_attach`, `iofunc_*`, `dispatch_*`, `MsgReply`); `PTHREAD_PRIO_INHERIT` report lock |
 | `lab/knotlab.c` | Neutrino message passing, `_NTO_CHF_FIXED_PRIORITY`, `ThreadCtl(_NTO_TCTL_RUNMASK)` per-CPU hog, `ClockCycles()` busy work, `_syspage_ptr->num_cpu` |
 | `Makefile` | `qcc -Vgcc_ntox86_64` / `-Vgcc_ntoaarch64le` cross build, `deploy` to a target |
@@ -122,14 +123,20 @@ Being exact about this matters more than sounding complete.
 | Reports and dashboard render at 1440 px and 390 px | **Verified** from headless-browser screenshots (`docs/img/`) |
 | Fixtures in `tests/fixtures/` and `docs/samples/` | **Synthetic.** Hand-modelled thread tables labelled `source=fixture`, not target captures |
 | Live capture, `/dev/unsnarl`, `knotlab` behaviour on QNX 8.0 | **Captured on target:** see `evidence/` once recorded with `run-scenario.sh` (frames are labelled `source=procfs` and carry real `capture_us`) |
+| Lab scenarios on QNX 8.0 x86_64 (QEMU, 8 vCPU), 20 ms sampling, 1000 frames each | **Measured:** `healthy` and `inherit` 1000/1000 `OK`; `mutex` 1000/1000 `DEADLOCK`; `deadlock` reached `DEADLOCK` after a latent-cycle warning; `inversion` raised `NO_INHERIT` in 1000/1000 frames and `INVERSION` in 219; every frame re-derived identically by the host (7000/7000) |
+| Unscoped watch of the whole QNX 8.0 image, 60 s | **Measured:** 600/600 `OK` after two fixes (procnto's prio-0 idle threads were blamed for inversions; resource-manager reads were timed as lost replies). Before the fixes the same system gave 594 false-alarm frames |
+| Deadlock planted in the full system | **Measured:** 269 threads per frame, `LATENT_CYCLE` at 3.3 s, `DEADLOCK` at 12.0 s, no finding named a non-lab process, 600/600 verified |
 
 ## Limitations
 
 - **Sampling.** A wait shorter than the sampling interval (default 100 ms in the scripts, minimum 10 ms) can be missed, so the latent-cycle detector only sees sends that block long enough to be sampled. A cycle Unsnarl reports is real; a clean report does not prove the absence of short cycles. A kernel-trace (`tracelogger`) input would remove this limit. It is the first item on the roadmap.
 - **OR-model for servers.** Any free thread in a server process is assumed able to serve the request. A server that dedicates threads to channels can deadlock in ways Unsnarl under-reports, never over-reports.
 - **Mutex owners** are read best-effort from the waiter's address space. An owner that cannot be read becomes `OWNER_UNKNOWN` / `INCOMPLETE`, never a guess. Condvars and semaphores have no owner and are not analysed for cycles.
-- **Deferred replies.** Servers that reply late on purpose (for example a blocking read on a console) look like `LOST_REPLY` after the threshold. Scope the watch with `-p` or raise `-l`.
-- Needs root (or the procfs and pathspace abilities) on the target.
+- **Deferred replies.** Servers that hold requests on purpose are recognised by the `_NTO_CHF_UNBLOCK` flag on their channel and are not timed. The price: a genuinely lost reply inside such a resource manager is not reported either.
+- **Condvars and semaphores** have no owner, so a stuck one cannot be blamed on anyone. `-c ms` reports how long a thread has waited and nothing more.
+- **Needs root**, like `pidin`. Reading another process's thread states, channels and mutex words goes through `/proc/<pid>/ctl` and `/proc/<pid>/as`, which QNX only opens to root (or a process granted the matching procmgr abilities). This is the OS protecting other processes and is not worked around.
+- **Tested on x86_64 only.** The aarch64le binary is built with `-Werror` from the same code, but it has not been run on Arm hardware or an Arm emulator.
+- **Whole-system run.** On the QNX 8.0 QEMU quickstart image (34 processes, about 255 threads, 61 channels) a 60 s unscoped watch under SSH copies and disk writes gave 600/600 `OK` frames, and a deadlock planted among those threads was still found in the same run (see below). That is one image, not a field study.
 
 ## Layout
 

@@ -1,0 +1,14 @@
+# unsnarl fixture: threads parked on a condvar and a semaphore for 2.5 s, -c 2000
+# synthetic (hand-modelled), not a target capture
+@snap ts_ms=0 source=fixture
+T pid=4107 tid=1 name=knot-cam prio=10 rprio=10 state=SIGWAIT on_pid=0 on_tid=0 on_chid=0
+T pid=4107 tid=2 name=knot-cam prio=10 rprio=10 state=CONDVAR on_pid=0 on_tid=0 on_chid=0
+T pid=4107 tid=3 name=knot-cam prio=10 rprio=10 state=SEM on_pid=0 on_tid=0 on_chid=0
+@snap ts_ms=1000 source=fixture
+T pid=4107 tid=1 name=knot-cam prio=10 rprio=10 state=SIGWAIT on_pid=0 on_tid=0 on_chid=0
+T pid=4107 tid=2 name=knot-cam prio=10 rprio=10 state=CONDVAR on_pid=0 on_tid=0 on_chid=0
+T pid=4107 tid=3 name=knot-cam prio=10 rprio=10 state=SEM on_pid=0 on_tid=0 on_chid=0
+@snap ts_ms=2500 source=fixture
+T pid=4107 tid=1 name=knot-cam prio=10 rprio=10 state=SIGWAIT on_pid=0 on_tid=0 on_chid=0
+T pid=4107 tid=2 name=knot-cam prio=10 rprio=10 state=CONDVAR on_pid=0 on_tid=0 on_chid=0
+T pid=4107 tid=3 name=knot-cam prio=10 rprio=10 state=SEM on_pid=0 on_tid=0 on_chid=0

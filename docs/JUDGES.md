@@ -12,7 +12,7 @@ Category: **Developer Tooling & Host Tools**. Unsnarl has a target-side analyser
 | 6 | Finds a lost `MsgReply()` | `sh run-scenario.sh lostreply 15` | `LOST_REPLY` on `knot-fusion → knot-lidar` after 2 s, and `LONG_BLOCK` up the chain | `evidence/lostreply.ndjson` |
 | 7 | Verdicts can be checked without trusting the target | `python3 host/unsnarl.py verify evidence/<scenario>.ndjson` | `recomputed on host and identical to target: N/N` | `host/unsnarl.py` (independent implementation) |
 | 8 | Tampering is caught | `make test` | 4/4 tamper drills `caught: yes` | `cmd_selftest` |
-| 9 | Correct on edge cases | `make test` | 12/12 fixtures pass, including `pool` (a free server thread prevents a deadlock but the latent cycle is still reported), `external`, `mutex_unknown` (`INCOMPLETE`, never `OK`) and `malformed` input | `tests/expected.json` |
+| 9 | Correct on edge cases | `make test` | 17/17 fixtures pass, including `idle_kernel` and `deferred` (two false alarms found on a real QNX system, kept as regressions), `noinherit`, `condvar`, `pool` (a free server thread prevents a deadlock but the latent cycle is still reported), `external`, `mutex_unknown` (`INCOMPLETE`, never `OK`) and `malformed` input | `tests/expected.json` |
 | 10 | Usable UI | `python3 host/unsnarl.py live --replay docs/samples/deadlock.ndjson` | Dashboard: verdict, hierarchy graph (a downward arrow is a violation), findings and timeline | `docs/img/*.png` |
 
 ## One-minute path with no QNX install

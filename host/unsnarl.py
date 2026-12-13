@@ -30,6 +30,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WAITING = {"SEND", "REPLY", "MUTEX", "JOIN"}
+SYNC = {"CONDVAR", "SEM"}            # waits with no single owner: timed, never in the graph
+CHF_FIXED_PRIORITY = 0x0001          # _NTO_CHF_FIXED_PRIORITY: receivers do not inherit
+CHF_UNBLOCK = 0x0002                 # _NTO_CHF_UNBLOCK: server is built to hold requests
 STATES = ["UNKNOWN", "RUNNING", "READY", "RECEIVE", "SEND", "REPLY", "MUTEX", "JOIN",
           "CONDVAR", "SEM", "NANOSLEEP", "SIGWAIT", "INTR", "STOPPED", "OTHER"]
 MAX_CHAIN = 16
@@ -70,7 +73,7 @@ def read_snapshots(path):
             if line.startswith("@snap"):
                 kv = _kv(line)
                 cur = {"ts_ns": c_strtol(kv.get("ts_ms"), 0) * 1000000, "source": kv.get("source", "fixture"),
-                       "capture_us": c_strtol(kv.get("capture_us"), 0), "threads": []}
+                       "capture_us": c_strtol(kv.get("capture_us"), 0), "threads": [], "channels": []}
                 if "ts_ns" in kv:
                     cur["ts_ns"] = int(re.match(r"\d*", kv["ts_ns"]).group() or 0)
                 snaps.append(cur)
@@ -86,6 +89,10 @@ def read_snapshots(path):
                     "state": st if st in STATES else "UNKNOWN",
                     "on_pid": c_strtol(kv.get("on_pid")), "on_tid": c_strtol(kv.get("on_tid")),
                     "on_chid": c_strtol(kv.get("on_chid"))})
+            elif cur is not None and len(line) > 1 and line[0] == "C" and line[1].isspace():
+                kv = _kv(line)
+                cur["channels"].append({"pid": c_strtol(kv.get("pid")), "chid": c_strtol(kv.get("chid")),
+                                        "flags": c_strtol(kv.get("flags")) & 0xFFFFFFFF})
     return snaps
 
 
@@ -106,11 +113,13 @@ def read_ranks(path):
 
 # ----------------------------------------------------------------- analysis
 class History:
-    def __init__(self, long_block_ms=2000, ranks=None):
+    def __init__(self, long_block_ms=2000, ranks=None, sync_block_ms=0):
         self.long_block_ns = long_block_ms * 1000000
+        self.sync_block_ns = max(0, sync_block_ms) * 1000000
         self.ranks = dict(ranks or {})
         self.pedges = []          # dicts in first-seen order
         self.blk = {}             # (pid,tid) -> (state,on_pid,on_tid,since)
+        self.hz = []              # no-inheritance hazards, first-seen order
 
     def update(self, snap):
         th = snap["threads"]
@@ -125,9 +134,31 @@ class History:
                 self.pedges.append(e)
             e["last_ns"] = snap["ts_ns"]
             e["seen"] += 1
+        chans = snap.get("channels", [])
+        for t in th:
+            if t["state"] not in ("SEND", "REPLY") or t["on_pid"] == t["pid"]:
+                continue
+            c = next((c for c in chans if c["pid"] == t["on_pid"] and c["chid"] == t["on_chid"]), None)
+            if c is None or not (c["flags"] & CHF_FIXED_PRIORITY):
+                continue
+            srv = [x for x in th if x["pid"] == t["on_pid"]]
+            if not srv:
+                continue
+            srv_prio = max(x["rprio"] for x in srv)
+            if t["prio"] <= srv_prio:
+                continue
+            z = next((z for z in self.hz if z["srv_pid"] == t["on_pid"] and z["chid"] == t["on_chid"]), None)
+            if z is None:
+                if len(self.hz) >= 256:
+                    continue
+                z = {"srv_pid": t["on_pid"], "chid": t["on_chid"], "srv_prio": srv_prio, "srv_name": srv[0]["name"],
+                     "cli_prio": -1, "cli_pid": 0, "cli_name": ""}
+                self.hz.append(z)
+            if t["prio"] > z["cli_prio"]:
+                z.update(cli_prio=t["prio"], cli_pid=t["pid"], cli_name=t["name"])
         nb = {}
         for t in th:
-            if t["state"] not in WAITING:
+            if t["state"] not in WAITING and t["state"] not in SYNC:
                 continue
             key = (t["pid"], t["tid"])
             sig = (t["state"], t["on_pid"], t["on_tid"])
@@ -261,12 +292,17 @@ def analyse(snap, hist):
         blame[i] = path
         if len(path) >= 2:
             r = th[path[-1]]
-            if r["prio"] < t["prio"] and r["state"] in ("READY", "RUNNING"):
+            served = any(x["pid"] == r["pid"] and x["state"] in ("READY", "RUNNING") and x["prio"] >= t["prio"] for x in th)
+            if r["prio"] > 0 and not served and r["prio"] < t["prio"] and r["state"] in ("READY", "RUNNING"):
                 add("INVERSION", 3, [(th[v]["pid"], th[v]["tid"]) for v in path], wprio=t["prio"], rootprio=r["prio"],
                     detail="%s (prio %d) waits on %s running at prio %d: priority was not inherited" % (t["name"], t["prio"], r["name"], r["prio"]))
         b = hist.blk.get((t["pid"], t["tid"]))
         dur = snap["ts_ns"] - b[3] if b else 0
-        if hist.long_block_ns and dur >= hist.long_block_ns:
+        cf = None
+        if t["state"] == "REPLY":
+            cf = next((c["flags"] for c in snap.get("channels", []) if c["pid"] == t["on_pid"] and c["chid"] == t["on_chid"]), None)
+        held_by_design = cf is not None and bool(cf & CHF_UNBLOCK)
+        if hist.long_block_ns and dur >= hist.long_block_ns and not held_by_design:
             lost = False
             if t["state"] == "REPLY":
                 srv = [x for x in th if x["pid"] == t["on_pid"]]
@@ -278,6 +314,16 @@ def analyse(snap, hist):
                 detail=("%s REPLY-blocked %d ms on pid %d whose threads are all back in RECEIVE: reply never sent"
                         % (t["name"], dur // 1000000, t["on_pid"])) if lost else
                        "%s %s-blocked for %d ms" % (t["name"], t["state"], dur // 1000000))
+
+    if hist.sync_block_ns:
+        for t in th:
+            if t["state"] not in SYNC:
+                continue
+            b = hist.blk.get((t["pid"], t["tid"]))
+            dur = snap["ts_ns"] - b[3] if b else 0
+            if dur >= hist.sync_block_ns:
+                add("LONG_BLOCK", 2, [(t["pid"], t["tid"])], dur_ms=dur // 1000000,
+                    detail="%s %s-blocked for %d ms (no single owner to blame)" % (t["name"], t["state"], dur // 1000000))
 
     pids = []
     for e in hist.pedges:
@@ -307,9 +353,14 @@ def analyse(snap, hist):
         add("RANK_VIOLATION", 2, [(e["from"], 0), (e["to"], 0)],
             detail="%s (rank %d) sends to %s (rank %d): sends must go up" % (e["from_name"], rf, e["to_name"], rt))
 
+    for z in hist.hz:
+        add("NO_INHERIT", 2, [(z["cli_pid"], 0), (z["srv_pid"], 0)], wprio=z["cli_prio"], rootprio=z["srv_prio"],
+            detail="%s (prio %d) calls %s on a fixed-priority channel: no inheritance, served at prio %d"
+                   % (z["cli_name"][:32], z["cli_prio"], z["srv_name"][:32], z["srv_prio"]))
+
     kinds = {f["kind"] for f in findings}
     verdict = ("DEADLOCK" if "DEADLOCK" in kinds else "INVERSION" if "INVERSION" in kinds else
-               "RISK" if kinds & {"LOST_REPLY", "LATENT_CYCLE", "RANK_VIOLATION", "LONG_BLOCK"} else
+               "RISK" if kinds & {"LOST_REPLY", "LATENT_CYCLE", "RANK_VIOLATION", "LONG_BLOCK", "NO_INHERIT"} else
                "INCOMPLETE" if "OWNER_UNKNOWN" in kinds else "OK")
     report = {"verdict": verdict, "waiting": sum(waiting), "deadlocked": len(D), "findings": findings,
               "send_edges": [dict(e) for e in hist.pedges]}
@@ -327,12 +378,12 @@ def canon(report):
 
 # ----------------------------------------------------------------- commands
 def cmd_analyse(a):
-    hist = History(a.l, read_ranks(a.r))
+    hist = History(a.l, read_ranks(a.r), a.c)
     for s in read_snapshots(a.file):
         rep, _ = analyse(s, hist)
         print(json.dumps({"v": 1, "tool": "unsnarl-host", "ts_ns": s["ts_ns"], "source": s["source"],
-                          "capture_us": s["capture_us"], "threads": s["threads"], "report": rep,
-                          "config": {"long_block_ms": a.l, "ranks": hist.ranks}}))
+                          "capture_us": s["capture_us"], "threads": s["threads"], "channels": s["channels"], "report": rep,
+                          "config": {"long_block_ms": a.l, "sync_block_ms": a.c, "ranks": hist.ranks}}))
 
 
 def load_ndjson(path_or_lines):
@@ -358,8 +409,8 @@ def verify_records(recs):
             continue
         cfg = r.get("config", {})
         if hist is None:
-            hist = History(cfg.get("long_block_ms", 2000), cfg.get("ranks", {}))
-        mine, _ = analyse({"ts_ns": r["ts_ns"], "threads": r["threads"]}, hist)
+            hist = History(cfg.get("long_block_ms", 2000), cfg.get("ranks", {}), cfg.get("sync_block_ms", 0))
+        mine, _ = analyse({"ts_ns": r["ts_ns"], "threads": r["threads"], "channels": r.get("channels", [])}, hist)
         theirs = r.get("report", {})
         try:
             ok = canon(mine) == canon(theirs)
@@ -547,14 +598,15 @@ def cmd_selftest(a):
     rows, fails = [], 0
     for name in sorted(expected):
         path = os.path.join(fx, name + ".snap")
-        args = [a.bin, "replay", path, "-r", ranks]
+        exp = expected[name]
+        sync_ms = int(exp.get("sync_block_ms", 0))
+        args = [a.bin, "replay", path, "-r", ranks] + (["-c", str(sync_ms)] if sync_ms else [])
         p = subprocess.run(args, capture_output=True, text=True)
         c_recs = load_ndjson(p.stdout.splitlines())
-        hist = History(2000, read_ranks(ranks))
+        hist = History(2000, read_ranks(ranks), sync_ms)
         py = [analyse(s, hist)[0] for s in read_snapshots(path)]
         same = len(c_recs) == len(py) and all(canon(c["report"]) == canon(h) for c, h in zip(c_recs, py))
         reverify = all(r["ok"] for r in verify_records(c_recs)) and bool(c_recs)
-        exp = expected[name]
         final = c_recs[-1]["report"] if c_recs else {"verdict": "NONE", "findings": []}
         kinds = sorted({f["kind"] for f in final["findings"]})
         ok_verdict = final["verdict"] == exp["verdict"]
@@ -595,6 +647,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="unsnarl.py", description=__doc__.split("\n")[0])
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("analyse"); p.add_argument("file"); p.add_argument("-r"); p.add_argument("-l", type=int, default=2000)
+    p.add_argument("-c", type=int, default=0, help="also report CONDVAR/SEM waits longer than this many ms (default off)")
     p = sp.add_parser("verify"); p.add_argument("log")
     p = sp.add_parser("report"); p.add_argument("log"); p.add_argument("-o", default="unsnarl-report.html"); p.add_argument("--label")
     p = sp.add_parser("live"); p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")

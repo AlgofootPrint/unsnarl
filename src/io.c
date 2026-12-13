@@ -4,6 +4,7 @@
  * Snapshot text format (one record per line, key=value, '#' comments):
  *   @snap ts_ms=1500 source=procfs capture_us=312
  *   T pid=4100 tid=1 name=knot-ui prio=10 rprio=10 state=REPLY on_pid=4101 on_chid=1
+ *   C pid=4101 chid=1 flags=0x1      (a server channel; 0x1 = fixed priority)
  *
  * SPDX-License-Identifier: MIT
  */
@@ -75,6 +76,12 @@ int us_read_snapshot(FILE *fp, us_snapshot_t *s, int *have_pending, char *pendin
             t->on_pid = (int32_t)kvl(p, "on_pid", 0);
             t->on_tid = (int32_t)kvl(p, "on_tid", 0);
             t->on_chid = (int32_t)kvl(p, "on_chid", 0);
+        } else if (p[0] == 'C' && isspace((unsigned char)p[1]) && started) {
+            if (s->nchannels >= US_MAX_CHANNELS) continue;
+            us_channel_t *c = &s->ch[s->nchannels++];
+            c->pid = (int32_t)kvl(p, "pid", 0);
+            c->chid = (int32_t)kvl(p, "chid", 0);
+            c->flags = (uint32_t)kvl(p, "flags", 0);
         }
     }
     return started;
@@ -104,6 +111,10 @@ void us_write_json(FILE *o, const us_snapshot_t *s, const us_report_t *r, const 
         fprintf(o, ",\"prio\":%u,\"rprio\":%u,\"state\":\"%s\",\"on_pid\":%d,\"on_tid\":%d,\"on_chid\":%d}",
                 t->prio, t->rprio, us_state_name(t->state), (int)t->on_pid, (int)t->on_tid, (int)t->on_chid);
     }
+    fprintf(o, "],\"channels\":[");
+    for (int i = 0; i < s->nchannels; i++)
+        fprintf(o, "%s{\"pid\":%d,\"chid\":%d,\"flags\":%u}", i ? "," : "",
+                (int)s->ch[i].pid, (int)s->ch[i].chid, (unsigned)s->ch[i].flags);
     fprintf(o, "],\"report\":{\"verdict\":\"%s\",\"waiting\":%d,\"deadlocked\":%d,\"findings\":[",
             r->verdict, r->nwaiting, r->ndeadlocked);
     for (int i = 0; i < r->nfind; i++) {
@@ -126,7 +137,8 @@ void us_write_json(FILE *o, const us_snapshot_t *s, const us_report_t *r, const 
         fprintf(o, ",\"seen\":%u,\"first_ns\":%llu,\"last_ns\":%llu}", p->seen,
                 (unsigned long long)p->first_ns, (unsigned long long)p->last_ns);
     }
-    fprintf(o, "]},\"config\":{\"long_block_ms\":%llu,\"ranks\":{", (unsigned long long)(h->long_block_ns / 1000000));
+    fprintf(o, "]},\"config\":{\"long_block_ms\":%llu,\"sync_block_ms\":%llu,\"ranks\":{",
+            (unsigned long long)(h->long_block_ns / 1000000), (unsigned long long)(h->sync_block_ns / 1000000));
     for (int i = 0; i < h->nranks; i++) {
         fprintf(o, "%s", i ? "," : "");
         json_str(o, h->ranks[i].name);

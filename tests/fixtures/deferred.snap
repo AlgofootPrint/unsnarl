@@ -1,0 +1,17 @@
+# unsnarl fixture: login waits for a keystroke; the driver holds the request by design
+# synthetic (hand-modelled), not a target capture
+@snap ts_ms=0 source=fixture
+T pid=4111 tid=1 name=login prio=10 rprio=10 state=REPLY on_pid=4110 on_tid=0 on_chid=1
+T pid=4110 tid=1 name=devc-ser8250 prio=24 rprio=24 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+T pid=4110 tid=2 name=devc-ser8250 prio=24 rprio=24 state=INTR on_pid=0 on_tid=0 on_chid=0
+C pid=4110 chid=1 flags=0x4a
+@snap ts_ms=1500 source=fixture
+T pid=4111 tid=1 name=login prio=10 rprio=10 state=REPLY on_pid=4110 on_tid=0 on_chid=1
+T pid=4110 tid=1 name=devc-ser8250 prio=24 rprio=24 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+T pid=4110 tid=2 name=devc-ser8250 prio=24 rprio=24 state=INTR on_pid=0 on_tid=0 on_chid=0
+C pid=4110 chid=1 flags=0x4a
+@snap ts_ms=3000 source=fixture
+T pid=4111 tid=1 name=login prio=10 rprio=10 state=REPLY on_pid=4110 on_tid=0 on_chid=1
+T pid=4110 tid=1 name=devc-ser8250 prio=24 rprio=24 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+T pid=4110 tid=2 name=devc-ser8250 prio=24 rprio=24 state=INTR on_pid=0 on_tid=0 on_chid=0
+C pid=4110 chid=1 flags=0x4a

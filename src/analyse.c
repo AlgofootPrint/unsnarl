@@ -53,6 +53,7 @@ const char *us_kind_name(us_kind_t k)
     case F_OWNER_UNKNOWN:  return "OWNER_UNKNOWN";
     case F_LATENT_CYCLE:   return "LATENT_CYCLE";
     case F_RANK_VIOLATION: return "RANK_VIOLATION";
+    case F_NO_INHERIT:     return "NO_INHERIT";
     }
     return "?";
 }
@@ -90,12 +91,26 @@ static int is_waiting(us_state_t s)
     return s == ST_SEND || s == ST_REPLY || s == ST_MUTEX || s == ST_JOIN;
 }
 
+/* Waits with no single owner: timed, never part of the wait-for graph. */
+static int is_sync_wait(us_state_t s)
+{
+    return s == ST_CONDVAR || s == ST_SEM;
+}
+
 /* Scratch space for one analysis pass (static: the analyser is not reentrant). */
 static int  g_n;
 static int  g_tstart[US_MAX_THREADS], g_tcount[US_MAX_THREADS];
 static int  g_tlist[US_MAX_THREADS * 8];
 static int  g_tlist_n;
 static char g_inD[US_MAX_THREADS];
+
+/* Flags of a server channel, or -1 if the snapshot carries no channel table for it. */
+static long chan_flags(const us_snapshot_t *s, int32_t pid, int32_t chid)
+{
+    for (int c = 0; c < s->nchannels; c++)
+        if (s->ch[c].pid == pid && s->ch[c].chid == chid) return (long)s->ch[c].flags;
+    return -1;
+}
 
 static int find_thread(const us_snapshot_t *s, int32_t pid, int32_t tid)
 {
@@ -230,12 +245,42 @@ static void update_history(const us_snapshot_t *s, us_history_t *h)
         h->pedges[e].last_ns = s->ts_ns;
         h->pedges[e].seen++;
     }
+    /* no-inheritance hazards: a client blocked on a fixed-priority channel
+     * whose priority is above the server's own (base) priority */
+    for (int i = 0; i < s->nthreads; i++) {
+        const us_thread_t *t = &s->t[i];
+        if (!(t->state == ST_SEND || t->state == ST_REPLY) || t->on_pid == t->pid) continue;
+        int fixed = 0;
+        for (int c = 0; c < s->nchannels; c++)
+            if (s->ch[c].pid == t->on_pid && s->ch[c].chid == t->on_chid) { fixed = (s->ch[c].flags & US_CHF_FIXED_PRIORITY) != 0; break; }
+        if (!fixed) continue;
+        int srv_prio = -1; const char *srv_name = NULL;
+        for (int j = 0; j < s->nthreads; j++)
+            if (s->t[j].pid == t->on_pid) { if ((int)s->t[j].rprio > srv_prio) srv_prio = s->t[j].rprio; if (!srv_name) srv_name = s->t[j].name; }
+        if (srv_prio < 0 || (int)t->prio <= srv_prio) continue;
+        int k;
+        for (k = 0; k < h->nhz; k++)
+            if (h->hz[k].srv_pid == t->on_pid && h->hz[k].chid == t->on_chid) break;
+        if (k == h->nhz) {
+            if (h->nhz >= US_MAX_HAZARDS) continue;
+            us_hazard_t *z = &h->hz[h->nhz++];
+            memset(z, 0, sizeof *z);
+            z->srv_pid = t->on_pid; z->chid = t->on_chid; z->srv_prio = srv_prio;
+            snprintf(z->srv_name, US_NAME_MAX, "%s", srv_name);
+            z->cli_prio = -1;
+        }
+        us_hazard_t *z = &h->hz[k];
+        if ((int)t->prio > z->cli_prio) {
+            z->cli_prio = t->prio; z->cli_pid = t->pid;
+            snprintf(z->cli_name, US_NAME_MAX, "%s", t->name);
+        }
+    }
     /* blocked-since tracking */
     static struct { int32_t pid, tid, on_pid, on_tid; us_state_t st; uint64_t since; int live; } nb[US_MAX_THREADS];
     int nn = 0;
     for (int i = 0; i < s->nthreads; i++) {
         const us_thread_t *t = &s->t[i];
-        if (!is_waiting(t->state)) continue;
+        if (!is_waiting(t->state) && !is_sync_wait(t->state)) continue;
         uint64_t since = s->ts_ns;
         for (int k = 0; k < h->nblk; k++)
             if (h->blk[k].pid == t->pid && h->blk[k].tid == t->tid && h->blk[k].st == t->state &&
@@ -368,7 +413,15 @@ void us_analyse(const us_snapshot_t *s, us_history_t *h, us_report_t *r)
         int np = blame_path(s, i, path, US_MAX_CHAIN);
         if (np >= 2) {
             const us_thread_t *root = &s->t[path[np - 1]];
-            if (root->prio < t->prio && (root->state == ST_READY || root->state == ST_RUNNING)) {
+            /* Priority 0 is the per-CPU idle thread (e.g. in procnto): never to blame.
+             * And if the root's process already runs a thread at the waiter's
+             * priority, the request was inherited and is being served. */
+            int served = 0;
+            for (int j = 0; j < g_n; j++)
+                if (s->t[j].pid == root->pid && (s->t[j].state == ST_READY || s->t[j].state == ST_RUNNING) &&
+                    s->t[j].prio >= t->prio) { served = 1; break; }
+            if (root->prio > 0 && !served && root->prio < t->prio &&
+                (root->state == ST_READY || root->state == ST_RUNNING)) {
                 us_finding_t *f = add_finding(r, F_INVERSION, 3);
                 if (f) {
                     for (int k = 0; k < np; k++) chain_add(f, s->t[path[k]].pid, s->t[path[k]].tid);
@@ -380,7 +433,12 @@ void us_analyse(const us_snapshot_t *s, us_history_t *h, us_report_t *r)
             }
         }
         uint64_t dur = blocked_for(h, s, t);
-        if (h->long_block_ns && dur >= h->long_block_ns) {
+        /* A REPLY wait on a channel created with _NTO_CHF_UNBLOCK is a server that
+         * is designed to hold requests (blocking I/O in resource managers: a
+         * console read waits for a keystroke). Long holds there are expected. */
+        long cf = t->state == ST_REPLY ? chan_flags(s, t->on_pid, t->on_chid) : -1;
+        int held_by_design = cf >= 0 && (cf & US_CHF_UNBLOCK);
+        if (h->long_block_ns && dur >= h->long_block_ns && !held_by_design) {
             int lost = 0;
             if (t->state == ST_REPLY) {
                 int nsrv = 0, nrecv = 0;
@@ -401,6 +459,22 @@ void us_analyse(const us_snapshot_t *s, us_history_t *h, us_report_t *r)
                     snprintf(f->detail, sizeof f->detail, "%s %s-blocked for %llu ms",
                              t->name, us_state_name(t->state), (unsigned long long)(dur / 1000000));
             }
+        }
+    }
+
+    /* 3b. optional: CONDVAR/SEM waits held too long (no owner to blame) */
+    if (h->sync_block_ns) {
+        for (int i = 0; i < g_n; i++) {
+            const us_thread_t *t = &s->t[i];
+            if (!is_sync_wait(t->state)) continue;
+            uint64_t dur = blocked_for(h, s, t);
+            if (dur < h->sync_block_ns) continue;
+            us_finding_t *f = add_finding(r, F_LONG_BLOCK, 2);
+            if (!f) break;
+            chain_add(f, t->pid, t->tid);
+            f->duration_ns = dur;
+            snprintf(f->detail, sizeof f->detail, "%s %s-blocked for %llu ms (no single owner to blame)",
+                     t->name, us_state_name(t->state), (unsigned long long)(dur / 1000000));
         }
     }
 
@@ -435,11 +509,22 @@ void us_analyse(const us_snapshot_t *s, us_history_t *h, us_report_t *r)
                  p->from_name, rf, p->to_name, rt);
     }
 
+    for (int k = 0; k < h->nhz; k++) {
+        const us_hazard_t *z = &h->hz[k];
+        us_finding_t *f = add_finding(r, F_NO_INHERIT, 2);
+        if (!f) break;
+        chain_add(f, z->cli_pid, 0); chain_add(f, z->srv_pid, 0);
+        f->waiter_prio = z->cli_prio; f->root_prio = z->srv_prio;
+        snprintf(f->detail, sizeof f->detail,
+                 "%.32s (prio %d) calls %.32s on a fixed-priority channel: no inheritance, served at prio %d",
+                 z->cli_name, z->cli_prio, z->srv_name, z->srv_prio);
+    }
+
     int has[16] = {0};
     for (int i = 0; i < r->nfind; i++) has[r->f[i].kind] = 1;
     if (has[F_DEADLOCK])        strcpy(r->verdict, "DEADLOCK");
     else if (has[F_INVERSION])  strcpy(r->verdict, "INVERSION");
-    else if (has[F_LOST_REPLY] || has[F_LATENT_CYCLE] || has[F_RANK_VIOLATION] || has[F_LONG_BLOCK])
+    else if (has[F_LOST_REPLY] || has[F_LATENT_CYCLE] || has[F_RANK_VIOLATION] || has[F_LONG_BLOCK] || has[F_NO_INHERIT])
                                 strcpy(r->verdict, "RISK");
     else if (has[F_OWNER_UNKNOWN]) strcpy(r->verdict, "INCOMPLETE");  /* never "OK" on missing data */
     else                        strcpy(r->verdict, "OK");

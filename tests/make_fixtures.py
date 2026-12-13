@@ -24,11 +24,15 @@ def write(name, snaps, comment):
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, name + ".snap"), "w", newline="\n") as f:
         f.write("# unsnarl fixture: %s\n# synthetic (hand-modelled), not a target capture\n" % comment)
-        for ts_ms, threads in snaps:
+        for snap in snaps:
+            ts_ms, threads = snap[0], snap[1]
+            channels = snap[2] if len(snap) > 2 else []
             f.write("@snap ts_ms=%d source=fixture\n" % ts_ms)
             for t in threads:
                 f.write("T pid={pid} tid={tid} name={name} prio={prio} rprio={rprio} state={state} "
                         "on_pid={on_pid} on_tid={on_tid} on_chid={on_chid}\n".format(**t))
+            for pid, chid, flags in channels:
+                f.write("C pid=%d chid=%d flags=%#x\n" % (pid, chid, flags))
 
 
 def idle_pipeline(ui_state="NANOSLEEP"):
@@ -76,12 +80,35 @@ def main():
     # inversion: fixed-priority server preempted by a mid-priority hog
     write("inversion", [
         (0, [T(UI, 1, "REPLY", 40, on_pid=FUS, chid=1), T(FUS, 1, "READY", 10),
-             T(HOG, 1, "RUNNING", 25), T(HOG, 2, "RUNNING", 25), T(HOG, 3, "SIGWAIT", 25)]),
+             T(HOG, 1, "RUNNING", 25), T(HOG, 2, "RUNNING", 25), T(HOG, 3, "SIGWAIT", 25)], [(FUS, 1, 0x1)]),
     ], "priority inversion through a _NTO_CHF_FIXED_PRIORITY channel")
     write("inherit", [
         (0, [T(UI, 1, "REPLY", 40, on_pid=FUS, chid=1), T(FUS, 1, "RUNNING", 40, rprio=10),
-             T(HOG, 1, "READY", 25), T(HOG, 2, "RUNNING", 25), T(HOG, 3, "SIGWAIT", 25)]),
+             T(HOG, 1, "READY", 25), T(HOG, 2, "RUNNING", 25), T(HOG, 3, "SIGWAIT", 25)], [(FUS, 1, 0x0)]),
     ], "same load, server inherited the client's priority")
+
+    # no-inherit hazard: seen once while the client waits, remembered after it is served
+    busy = [T(UI, 1, "REPLY", 40, on_pid=FUS, chid=1), T(FUS, 1, "RUNNING", 10), T(HOG, 1, "NANOSLEEP", 25)]
+    idle = [T(UI, 1, "NANOSLEEP", 40), T(FUS, 1, "RECEIVE", 10, chid=1), T(HOG, 1, "RUNNING", 25)]
+    write("noinherit", [(0, busy, [(FUS, 1, 0x1)]), (20, idle, [(FUS, 1, 0x1)]), (40, idle, [(FUS, 1, 0x1)])],
+          "high-priority client calls a fixed-priority server; hazard stays flagged once seen")
+
+    # real-system false alarms found on the QNX 8.0 QEMU image, kept as regressions:
+    # a blocking read held by a resource manager (channel has _NTO_CHF_UNBLOCK) ...
+    DRV, KER = 4110, 1
+    NAMES.update({DRV: "devc-ser8250", KER: "procnto-smp-instr", 4111: "login", 4112: "bash"})
+    held = [T(4111, 1, "REPLY", 10, on_pid=DRV, chid=1), T(DRV, 1, "RECEIVE", 24, chid=1), T(DRV, 2, "INTR", 24)]
+    write("deferred", [(0, held, [(DRV, 1, 0x4a)]), (1500, held, [(DRV, 1, 0x4a)]), (3000, held, [(DRV, 1, 0x4a)])],
+          "login waits for a keystroke; the driver holds the request by design")
+    # ... and a call into procnto whose only runnable threads are the per-CPU idle threads (prio 0)
+    kern = [T(4112, 1, "REPLY", 10, on_pid=KER, chid=1), T(KER, 1, "READY", 0), T(KER, 2, "RUNNING", 0),
+            T(KER, 3, "RECEIVE", 10, chid=1)]
+    write("idle_kernel", [(0, kern, [(KER, 1, 0xa)])], "bash calls procnto; prio-0 idle threads are not to blame")
+
+    # condition-variable waits: timed only when asked (-c), since idle pools wait forever
+    cv = [T(CAM, 1, "SIGWAIT", 10), T(CAM, 2, "CONDVAR", 10), T(CAM, 3, "SEM", 10)]
+    write("condvar", [(0, cv), (1000, cv), (2500, cv)], "threads parked on a condvar and a semaphore for 2.5 s, -c 2000")
+    write("condvar_idle", [(0, cv), (1000, cv), (2500, cv)], "same waits with the condvar threshold off (default)")
 
     # lost reply: lidar dropped a request without MsgReply
     stuck = [T(UI, 1, "REPLY", 10, on_pid=PLAN, chid=1), T(PLAN, 1, "REPLY", on_pid=FUS, chid=1),

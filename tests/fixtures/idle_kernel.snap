@@ -1,0 +1,8 @@
+# unsnarl fixture: bash calls procnto; prio-0 idle threads are not to blame
+# synthetic (hand-modelled), not a target capture
+@snap ts_ms=0 source=fixture
+T pid=4112 tid=1 name=bash prio=10 rprio=10 state=REPLY on_pid=1 on_tid=0 on_chid=1
+T pid=1 tid=1 name=procnto-smp-instr prio=0 rprio=0 state=READY on_pid=0 on_tid=0 on_chid=0
+T pid=1 tid=2 name=procnto-smp-instr prio=0 rprio=0 state=RUNNING on_pid=0 on_tid=0 on_chid=0
+T pid=1 tid=3 name=procnto-smp-instr prio=10 rprio=10 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+C pid=1 chid=1 flags=0xa

@@ -2,9 +2,13 @@
  * Unsnarl - unsnarl.c: command line entry point.
  *
  *   unsnarl snap   [-p prefix] [-r ranks]            one live snapshot, human report
- *   unsnarl watch  [-i ms] [-n count] [-p prefix] [-r ranks] [-l ms]
+ *   unsnarl watch  [-i ms] [-n count] [-p prefix] [-r ranks] [-l ms] [-c ms]
  *                  [-P prio] [-j] [-d] [-o rec.snap]  continuous analysis
- *   unsnarl replay FILE [-r ranks] [-l ms] [-t]       re-analyse recorded snapshots
+ *   unsnarl replay FILE [-r ranks] [-l ms] [-c ms] [-t]  re-analyse recorded snapshots
+ *
+ *   -l ms  report SEND/REPLY/MUTEX/JOIN waits longer than this (default 2000)
+ *   -c ms  also report CONDVAR/SEM waits longer than this (default off: idle
+ *          worker pools legitimately wait on condition variables forever)
  *
  * On QNX, `watch` is driven by a kernel timer that delivers pulses to a
  * private channel, and `-d` publishes the latest report as a resource
@@ -42,8 +46,8 @@ static void usage(void)
     fprintf(stderr,
         "usage:\n"
         "  unsnarl snap   [-p prefix] [-r ranks]\n"
-        "  unsnarl watch  [-i ms] [-n count] [-p prefix] [-r ranks] [-l ms] [-P prio] [-j] [-d] [-o rec.snap]\n"
-        "  unsnarl replay FILE [-r ranks] [-l ms] [-t]\n");
+        "  unsnarl watch  [-i ms] [-n count] [-p prefix] [-r ranks] [-l ms] [-c ms] [-P prio] [-j] [-d] [-o rec.snap]\n"
+        "  unsnarl replay FILE [-r ranks] [-l ms] [-c ms] [-t]\n");
 }
 
 static void publish_text(void)
@@ -145,10 +149,11 @@ static int cmd_replay(int argc, char **argv)
 {
     const char *file = NULL, *ranks = NULL;
     int text = 0;
-    long lb = 2000;
+    long lb = 2000, sb = 0;
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "-r") && i + 1 < argc) ranks = argv[++i];
         else if (!strcmp(argv[i], "-l") && i + 1 < argc) lb = atol(argv[++i]);
+        else if (!strcmp(argv[i], "-c") && i + 1 < argc) sb = atol(argv[++i]);
         else if (!strcmp(argv[i], "-t")) text = 1;
         else if (argv[i][0] != '-') file = argv[i];
         else { usage(); return 2; }
@@ -158,6 +163,7 @@ static int cmd_replay(int argc, char **argv)
     if (!fp) { perror(file); return 1; }
     us_history_init(&g_hist);
     g_hist.long_block_ns = (uint64_t)lb * 1000000ull;
+    g_hist.sync_block_ns = sb > 0 ? (uint64_t)sb * 1000000ull : 0;
     if (ranks && us_history_load_ranks(&g_hist, ranks) != 0) { perror(ranks); return 1; }
     char pending[512]; int have = 0, worst = 0;
     while (us_read_snapshot(fp, &g_snap, &have, pending, sizeof pending)) {
@@ -177,9 +183,10 @@ static int cmd_live(int watch, int argc, char **argv)
 #ifdef __QNX__
     const char *prefix = NULL, *ranks = NULL, *rec = NULL;
     int period = 200, count = watch ? -1 : 1, json = 0, dev = 0, prio = 30;
-    long lb = 2000;
+    long lb = 2000, sb = 0;
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "-p") && i + 1 < argc) prefix = argv[++i];
+        else if (!strcmp(argv[i], "-c") && i + 1 < argc) sb = atol(argv[++i]);
         else if (!strcmp(argv[i], "-r") && i + 1 < argc) ranks = argv[++i];
         else if (!strcmp(argv[i], "-i") && i + 1 < argc) period = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-n") && i + 1 < argc) count = atoi(argv[++i]);
@@ -193,6 +200,7 @@ static int cmd_live(int watch, int argc, char **argv)
     if (period < 10) period = 10;
     us_history_init(&g_hist);
     g_hist.long_block_ns = (uint64_t)lb * 1000000ull;
+    g_hist.sync_block_ns = sb > 0 ? (uint64_t)sb * 1000000ull : 0;
     if (ranks && us_history_load_ranks(&g_hist, ranks) != 0) { perror(ranks); return 1; }
     FILE *recf = rec ? fopen(rec, "w") : NULL;
     if (rec && !recf) { perror(rec); return 1; }
