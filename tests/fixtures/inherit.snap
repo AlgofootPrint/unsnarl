@@ -1,0 +1,8 @@
+# unsnarl fixture: same load, server inherited the client's priority
+# synthetic (hand-modelled), not a target capture
+@snap ts_ms=0 source=fixture
+T pid=4101 tid=1 name=knot-ui prio=40 rprio=40 state=REPLY on_pid=4103 on_tid=0 on_chid=1
+T pid=4103 tid=1 name=knot-fusion prio=40 rprio=10 state=RUNNING on_pid=0 on_tid=0 on_chid=0
+T pid=4106 tid=1 name=knot-hog prio=25 rprio=25 state=READY on_pid=0 on_tid=0 on_chid=0
+T pid=4106 tid=2 name=knot-hog prio=25 rprio=25 state=RUNNING on_pid=0 on_tid=0 on_chid=0
+T pid=4106 tid=3 name=knot-hog prio=25 rprio=25 state=SIGWAIT on_pid=0 on_tid=0 on_chid=0

@@ -1,0 +1,14 @@
+name: host checks
+# The QNX build needs a licensed SDP and cannot run on GitHub's runners.
+# CI checks what can be checked anywhere: the portable analyser, the
+# independent host implementation, their agreement and the tamper drills.
+on: [push, pull_request]
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make host CFLAGS="-O2 -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Werror"
+      - run: make test
+      - run: python3 tests/make_fixtures.py && git diff --exit-code tests/fixtures
+      - run: for f in docs/samples/*.ndjson; do python3 host/unsnarl.py verify "$f"; done

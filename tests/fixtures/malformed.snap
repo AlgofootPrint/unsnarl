@@ -1,0 +1,10 @@
+# adversarial input
+T pid=1 before any snap header
+@snap ts_ms=0 source=fixture
+T pid=4101 tid=1 name=knot-ui prio=999 state=BOGUS on_pid=4102
+T pid=4102 tid=1 name=knot-planner state=RECEIVE
+Tpid=7 garbage
+
+@snap
+T pid=4101 tid=1 name=knot-ui prio=10 state=SEND on_pid=4102 on_chid=1
+T pid=4102 tid=1 name=knot-planner prio=10 state=RECEIVE on_chid=1

@@ -1,0 +1,6 @@
+# unsnarl fixture: mutex owner unreadable
+# synthetic (hand-modelled), not a target capture
+@snap ts_ms=0 source=fixture
+T pid=4107 tid=1 name=knot-cam prio=10 rprio=10 state=SIGWAIT on_pid=0 on_tid=0 on_chid=0
+T pid=4107 tid=2 name=knot-cam prio=10 rprio=10 state=MUTEX on_pid=4107 on_tid=0 on_chid=0
+T pid=4107 tid=3 name=knot-cam prio=10 rprio=10 state=MUTEX on_pid=4107 on_tid=0 on_chid=0

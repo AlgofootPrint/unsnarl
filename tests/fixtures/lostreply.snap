@@ -1,0 +1,22 @@
+# unsnarl fixture: server received a message and never replied
+# synthetic (hand-modelled), not a target capture
+@snap ts_ms=0 source=fixture
+T pid=4101 tid=1 name=knot-ui prio=10 rprio=10 state=NANOSLEEP on_pid=0 on_tid=0 on_chid=0
+T pid=4102 tid=1 name=knot-planner prio=12 rprio=12 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+T pid=4103 tid=1 name=knot-fusion prio=12 rprio=12 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+T pid=4104 tid=1 name=knot-lidar prio=12 rprio=12 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+@snap ts_ms=1000 source=fixture
+T pid=4101 tid=1 name=knot-ui prio=10 rprio=10 state=REPLY on_pid=4102 on_tid=0 on_chid=1
+T pid=4102 tid=1 name=knot-planner prio=12 rprio=12 state=REPLY on_pid=4103 on_tid=0 on_chid=1
+T pid=4103 tid=1 name=knot-fusion prio=12 rprio=12 state=REPLY on_pid=4104 on_tid=0 on_chid=1
+T pid=4104 tid=1 name=knot-lidar prio=12 rprio=12 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+@snap ts_ms=2000 source=fixture
+T pid=4101 tid=1 name=knot-ui prio=10 rprio=10 state=REPLY on_pid=4102 on_tid=0 on_chid=1
+T pid=4102 tid=1 name=knot-planner prio=12 rprio=12 state=REPLY on_pid=4103 on_tid=0 on_chid=1
+T pid=4103 tid=1 name=knot-fusion prio=12 rprio=12 state=REPLY on_pid=4104 on_tid=0 on_chid=1
+T pid=4104 tid=1 name=knot-lidar prio=12 rprio=12 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+@snap ts_ms=3200 source=fixture
+T pid=4101 tid=1 name=knot-ui prio=10 rprio=10 state=REPLY on_pid=4102 on_tid=0 on_chid=1
+T pid=4102 tid=1 name=knot-planner prio=12 rprio=12 state=REPLY on_pid=4103 on_tid=0 on_chid=1
+T pid=4103 tid=1 name=knot-fusion prio=12 rprio=12 state=REPLY on_pid=4104 on_tid=0 on_chid=1
+T pid=4104 tid=1 name=knot-lidar prio=12 rprio=12 state=RECEIVE on_pid=0 on_tid=0 on_chid=1

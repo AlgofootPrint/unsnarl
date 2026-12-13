@@ -1,0 +1,142 @@
+<p align="center"><img src="docs/img/mark.svg" width="96" alt=""></p>
+
+# Unsnarl
+
+**A live wait-for graph for QNX 8.0 message passing. It finds deadlocks, lost replies and priority inversions, and it warns about send cycles before they lock up.**
+
+QNX's own architecture guide gives one rule for avoiding IPC deadlock: *never have two threads send to each other; arrange them in a hierarchy and only send up the tree.* Nothing on a running system checks that rule. A rule break is also invisible until two sends collide at the wrong moment. That can happen hours into a test run, or in the field.
+
+Unsnarl reads every thread's kernel blocking state through QNX procfs (the same interface `pidin` uses) and builds the wait-for graph. It then answers three questions continuously:
+
+1. **Is anything stuck for good?** It finds deadlock cycles and the threads stuck behind them. These are proven stuck, not guessed.
+2. **Is anything about to be?** It tracks a *latent cycle*: process A has been seen waiting on B, and B on A, even though never at the same moment. That breaks the send hierarchy, and Unsnarl reports it before the deadlock happens.
+3. **Is anything waiting on the wrong priority?** A high-priority client waiting on a server that runs at low priority and is being preempted means priority was not inherited.
+
+![Deadlock report: the planner/logger cycle drawn as a red ring](docs/img/deadlock-report.png)
+<sub>Report rendered from the `deadlock` fixture (synthetic snapshots, see "What is verified where").</sub>
+
+## What it detects
+
+| Finding | Meaning | Severity |
+|---|---|---|
+| `DEADLOCK` | Threads in a cycle whose every target is also blocked. None can ever run. | critical |
+| `STUCK_BEHIND` | Blocked on a deadlocked set without being in the cycle. | critical |
+| `INVERSION` | A waiter outranks the busy thread at the end of its blame chain. | critical |
+| `LOST_REPLY` | REPLY-blocked on a server whose threads have all gone back to RECEIVE. The server received the message and never called `MsgReply()`. | warning |
+| `LATENT_CYCLE` | The send graph accumulated over time contains a cycle (send-hierarchy violation). | warning |
+| `RANK_VIOLATION` | A send goes down or sideways in a declared hierarchy (`lab/ranks.conf`). | warning |
+| `LONG_BLOCK` | Blocked on the same target for longer than a threshold (default 2 s). | warning |
+| `OWNER_UNKNOWN` | A mutex wait whose owner could not be read. The verdict becomes `INCOMPLETE`, never `OK`. | info |
+
+The model is in [docs/ANALYSIS.md](docs/ANALYSIS.md). In short, the deadlocked set is the greatest fixed point of "waiting, and every target is also in the set". A server process with even one free thread breaks the cycle (OR-model), and a wait on a process outside the snapshot counts as free. So Unsnarl can miss a deadlock it cannot see, but it never reports one it cannot prove.
+
+## Quick verify (no QNX needed, about 1 minute)
+
+```sh
+make test                                              # build the portable analyser, run 12 fixtures + 4 tamper drills
+python3 host/unsnarl.py verify docs/samples/deadlock.ndjson   # recompute every verdict independently
+python3 host/unsnarl.py live --replay docs/samples/deadlock.ndjson   # open http://127.0.0.1:8765
+```
+
+`make test` runs the C analyser (`src/analyse.c`) and a **second, independent implementation** in Python (`host/unsnarl.py`, standard library only, no shared code) on every fixture. It checks that they agree record by record and that each verdict matches `tests/expected.json`. It then forges, deletes or edits evidence and checks that `verify` rejects each one. Expected output:
+
+```
+12/12 fixtures pass
+tamper drill                 caught
+  verdict forged to OK       yes
+  one finding deleted        yes
+  thread table edited        yes
+  record truncated           yes
+```
+
+## Build and run on QNX 8.0
+
+**Target configuration:** QNX SDP 8.0 (QNX Everywhere, non-commercial licence), `qcc` with the `gcc_ntox86_64` variant, target x86_64 QEMU image built with `mkqnximage`. An `aarch64le` build (for example a Raspberry Pi 4 running the QNX 8.0 quick-start image) uses the same commands with `ARCH=aarch64le`.
+
+```sh
+# host: Linux or Windows (WSL/Git Bash) with SDP 8.0 installed
+source ~/qnx800/qnxsdp-env.sh
+make qnx                         # -> build/qnx-x86_64/{unsnarl, knotlab, knot-*}
+
+# boot a QEMU target (once)
+mkdir -p ~/qnxvm && cd ~/qnxvm && mkqnximage --type=qemu --arch=x86_64 --clean --run
+# note the IP it prints, then back in the repo:
+make deploy TARGET=root@<target-ip>
+```
+
+On the target (`ssh root@<target-ip>`):
+
+```sh
+cd /tmp/unsnarl
+./unsnarl snap                                   # one-shot report for the whole system
+./knotlab deadlock &                             # start a failure scenario
+./unsnarl watch -p knot- -r ranks.conf -d &      # continuous analysis + /dev/unsnarl
+cat /dev/unsnarl                                 # the current report, from any shell
+sh run-scenario.sh latent 20                     # record evidence for one scenario
+```
+
+Live dashboard on the host, fed straight from the target:
+
+```sh
+ssh root@<target-ip> /tmp/unsnarl/unsnarl watch -j -i 100 -p knot- -r /tmp/unsnarl/ranks.conf \
+  | python3 host/unsnarl.py live              # http://127.0.0.1:8765
+sh scripts/collect.sh root@<target-ip>        # pull evidence, re-verify, render reports
+```
+
+### Failure lab (`knotlab`)
+
+One binary, many roles, all talking raw QNX IPC (`ChannelCreate`, `ConnectAttach`, `MsgSend`, `MsgReceive`, `MsgReply`). The theme is a robot perception pipeline, `ui → planner → fusion → lidar`, plus a `logger`:
+
+| Scenario | What happens | Expected verdict |
+|---|---|---|
+| `healthy` | sends go up the hierarchy | `OK` |
+| `latent` | logger also queries planner from a second thread: a send cycle that has not locked up | `RISK` (`LATENT_CYCLE`, `RANK_VIOLATION`) |
+| `deadlock` | same, plus a log-rotation handler that calls planner while planner waits on logger | `DEADLOCK` at the 40th logged request (about 10 s), after the latent warning |
+| `inversion` | prio-40 client, server on a `_NTO_CHF_FIXED_PRIORITY` channel at prio 10, prio-25 CPU hog | `INVERSION` |
+| `inherit` | same load on a default channel: the kernel inherits priority | `OK` (contrast case) |
+| `lostreply` | lidar drops request #6 without `MsgReply()` | `RISK` (`LOST_REPLY` + `LONG_BLOCK`s) |
+| `mutex` | two threads take two mutexes in opposite order | `DEADLOCK` (or `INCOMPLETE` if the owner is unreadable) |
+
+`knotlab` prints measured round-trip latency for each client every 5 s. Running `inversion` and then `inherit` gives a direct measurement of what priority inheritance buys.
+
+## Where QNX is used (for reviewers)
+
+| File | QNX-specific code |
+|---|---|
+| `src/capture_qnx.c` | `/proc/<pid>/ctl` + `devctl(DCMD_PROC_TIDSTATUS)` per thread; `procfs_status.blocked.{connect,channel,join,sync}`; mutex owner read from `/proc/<pid>/as` (`sync_t.__owner`); `/proc/<pid>/exefile`; capture cost timed with `ClockCycles()` / `SYSPAGE_ENTRY(qtime)->cycles_per_sec` |
+| `src/unsnarl.c` | sampling driven by a kernel timer delivering pulses (`ChannelCreate`, `ConnectAttach`, `SIGEV_PULSE_INIT`, `timer_create`, `MsgReceivePulse`); `/dev/unsnarl` resource manager (`resmgr_attach`, `iofunc_*`, `dispatch_*`, `MsgReply`); `PTHREAD_PRIO_INHERIT` report lock |
+| `lab/knotlab.c` | Neutrino message passing, `_NTO_CHF_FIXED_PRIORITY`, `ThreadCtl(_NTO_TCTL_RUNMASK)` per-CPU hog, `ClockCycles()` busy work, `_syspage_ptr->num_cpu` |
+| `Makefile` | `qcc -Vgcc_ntox86_64` / `-Vgcc_ntoaarch64le` cross build, `deploy` to a target |
+
+## What is verified where
+
+Being exact about this matters more than sounding complete.
+
+| Claim | Status |
+|---|---|
+| Analysis model is correct on the 12 modelled scenarios, and the C and Python implementations agree | **Verified** by `make test` (any Linux/macOS, and CI) |
+| `verify` rejects forged, deleted, edited and truncated evidence | **Verified** by the tamper drills in `make test` |
+| Reports and dashboard render at 1440 px and 390 px | **Verified** from headless-browser screenshots (`docs/img/`) |
+| Fixtures in `tests/fixtures/` and `docs/samples/` | **Synthetic.** Hand-modelled thread tables labelled `source=fixture`, not target captures |
+| Live capture, `/dev/unsnarl`, `knotlab` behaviour on QNX 8.0 | **Captured on target:** see `evidence/` once recorded with `run-scenario.sh` (frames are labelled `source=procfs` and carry real `capture_us`) |
+
+## Limitations
+
+- **Sampling.** A wait shorter than the sampling interval (default 100 ms in the scripts, minimum 10 ms) can be missed, so the latent-cycle detector only sees sends that block long enough to be sampled. A cycle Unsnarl reports is real; a clean report does not prove the absence of short cycles. A kernel-trace (`tracelogger`) input would remove this limit. It is the first item on the roadmap.
+- **OR-model for servers.** Any free thread in a server process is assumed able to serve the request. A server that dedicates threads to channels can deadlock in ways Unsnarl under-reports, never over-reports.
+- **Mutex owners** are read best-effort from the waiter's address space. An owner that cannot be read becomes `OWNER_UNKNOWN` / `INCOMPLETE`, never a guess. Condvars and semaphores have no owner and are not analysed for cycles.
+- **Deferred replies.** Servers that reply late on purpose (for example a blocking read on a console) look like `LOST_REPLY` after the threshold. Scope the watch with `-p` or raise `-l`.
+- Needs root (or the procfs and pathspace abilities) on the target.
+
+## Layout
+
+```
+src/         analyser (portable C11) + QNX collector + CLI/resource manager
+lab/         knotlab failure scenarios (QNX) and the declared send hierarchy
+host/        independent Python implementation, verifier, report + live dashboard
+tests/       fixture generator, fixtures, expected verdicts
+scripts/     run-scenario.sh (target), collect.sh (host)
+docs/        ANALYSIS.md, JUDGES.md, sample logs and rendered reports
+```
+
+MIT licensed. See [LICENSE](LICENSE).
