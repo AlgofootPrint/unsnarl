@@ -51,6 +51,8 @@ tamper drill                 caught
 
 ## Build and run on QNX 8.0
 
+Windows users: see [docs/SETUP-WSL.md](docs/SETUP-WSL.md) for running the QEMU target under WSL2.
+
 **Target configuration:** QNX SDP 8.0 (QNX Everywhere, non-commercial licence), `qcc` with the `gcc_ntox86_64` variant, target x86_64 QEMU image built with `mkqnximage`. An `aarch64le` build (for example a Raspberry Pi 4 running the QNX 8.0 quick-start image) uses the same commands with `ARCH=aarch64le`.
 
 ```sh
