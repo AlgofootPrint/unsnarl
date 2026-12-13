@@ -65,6 +65,30 @@ static void proc_name(int pid, char *out, size_t sz)
     snprintf(out, sz, "%.47s", b ? b + 1 : buf);   /* US_NAME_MAX - 1 */
 }
 
+/* Process names do not change while a process lives, so a watch loop need not
+ * re-read /proc/<pid>/exefile for every process on every tick (measured on a
+ * QNX 8.0 QEMU target: 12-38 ms per pass over ~40 processes, most of a
+ * capture). Names are cached across captures; the table is rebuilt from the
+ * pids seen in each pass, so exited processes drop out on the next tick. */
+#define US_NAME_CACHE 1024
+typedef struct { int pid; char name[US_NAME_MAX]; } us_name_ent_t;
+static us_name_ent_t g_names[2][US_NAME_CACHE];
+static int g_nnames[2], g_cur;
+
+static const char *cached_name(int pid)
+{
+    int prev = g_cur ^ 1;
+    const char *found = NULL;
+    for (int i = 0; i < g_nnames[prev]; i++)
+        if (g_names[prev][i].pid == pid) { found = g_names[prev][i].name; break; }
+    if (g_nnames[g_cur] >= US_NAME_CACHE) return found;   /* table full: still answer */
+    us_name_ent_t *e = &g_names[g_cur][g_nnames[g_cur]++];
+    e->pid = pid;
+    if (found) memcpy(e->name, found, sizeof e->name);   /* other half of the table: never overlaps */
+    else proc_name(pid, e->name, sizeof e->name);
+    return e->name;
+}
+
 static int open_ctl(int pid)
 {
     char path[64];
@@ -77,9 +101,19 @@ static int open_ctl(int pid)
     return fd;
 }
 
-/* Best-effort mutex owner: read the sync_t from the waiter's address space
- * and accept the owner only if it names a thread that exists in that process.
- * Anything else is reported as "owner unknown" rather than guessed. */
+/* Best-effort mutex owner: read the sync_t from the waiter's address space.
+ *
+ * On QNX 8.0 the owner word packs three things (observed on the x86_64 QEMU
+ * target, e.g. 0xC0250003 for tid 3 of pid 0xB0C025):
+ *   bits 30-31  flags (_NTO_SYNC_WAITING and friends)
+ *   bits 16-29  low bits of the owning process id
+ *   bits  0-15  owning thread id
+ * We accept the owner only if its process bits match this process and its
+ * thread id names a thread we just saw there. Anything else (a mutex owned
+ * by another process, a destroyed mutex, an encoding we do not recognise)
+ * is reported as "owner unknown" rather than guessed. */
+#define US_OWNER_FLAGS   0xC0000000u
+#define US_OWNER_PIDBITS 0x3FFFu
 static int32_t mutex_owner(int pid, uintptr_t addr, const us_snapshot_t *s, int first, int last)
 {
     char path[64];
@@ -90,9 +124,13 @@ static int32_t mutex_owner(int pid, uintptr_t addr, const us_snapshot_t *s, int 
     ssize_t n = pread(fd, &sy, sizeof sy, (off_t)addr);
     close(fd);
     if (n != (ssize_t)sizeof sy) return 0;
-    uint32_t owner = (uint32_t)sy.__owner & ~_NTO_SYNC_WAITING;
+    uint32_t raw   = (uint32_t)sy.__owner & ~US_OWNER_FLAGS;
+    uint32_t tid   = raw & 0xFFFFu;
+    uint32_t pbits = raw >> 16;
+    if (tid == 0) return 0;
+    if (pbits != 0 && pbits != ((uint32_t)pid & US_OWNER_PIDBITS)) return 0;
     for (int i = first; i < last; i++)
-        if ((uint32_t)s->t[i].tid == owner) return (int32_t)owner;
+        if ((uint32_t)s->t[i].tid == tid) return (int32_t)tid;
     return 0;
 }
 
@@ -109,12 +147,16 @@ int us_capture(us_snapshot_t *s, const char *prefix)
     if (!d) return -1;
     struct dirent *de;
     int self = getpid();
+    g_cur ^= 1;
+    g_nnames[g_cur] = 0;
     while ((de = readdir(d)) != NULL) {
         if (!isdigit((unsigned char)de->d_name[0])) continue;
         int pid = atoi(de->d_name);
         if (pid == self) continue;
+        const char *cn = cached_name(pid);
         char name[US_NAME_MAX];
-        proc_name(pid, name, sizeof name);
+        if (cn) snprintf(name, sizeof name, "%s", cn);
+        else proc_name(pid, name, sizeof name);
         if (prefix && strncmp(name, prefix, strlen(prefix)) != 0) continue;
         int fd = open_ctl(pid);
         if (fd < 0) continue;                       /* process exited or no permission */
