@@ -118,6 +118,7 @@ Being exact about this matters more than sounding complete.
 |---|---|
 | Analysis model is correct on the 12 modelled scenarios, and the C and Python implementations agree | **Verified** by `make test` (any Linux/macOS, and CI) |
 | `verify` rejects forged, deleted, edited and truncated evidence | **Verified** by the tamper drills in `make test` |
+| Builds for QNX 8.0 with `qcc` (SDP 8.0, gcc 12.2.0) for `gcc_ntox86_64` and `gcc_ntoaarch64le` with `-Wall -Wextra -Werror` | **Verified** with `make qnx` and `make qnx ARCH=aarch64le` |
 | Reports and dashboard render at 1440 px and 390 px | **Verified** from headless-browser screenshots (`docs/img/`) |
 | Fixtures in `tests/fixtures/` and `docs/samples/` | **Synthetic.** Hand-modelled thread tables labelled `source=fixture`, not target captures |
 | Live capture, `/dev/unsnarl`, `knotlab` behaviour on QNX 8.0 | **Captured on target:** see `evidence/` once recorded with `run-scenario.sh` (frames are labelled `source=procfs` and carry real `capture_us`) |

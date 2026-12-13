@@ -62,7 +62,7 @@ static void proc_name(int pid, char *out, size_t sz)
     buf[n] = 0;
     while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == 0)) buf[--n] = 0;
     const char *b = strrchr(buf, '/');
-    snprintf(out, sz, "%s", b ? b + 1 : buf);
+    snprintf(out, sz, "%.47s", b ? b + 1 : buf);   /* US_NAME_MAX - 1 */
 }
 
 static int open_ctl(int pid)
