@@ -76,6 +76,7 @@ int us_read_snapshot(FILE *fp, us_snapshot_t *s, int *have_pending, char *pendin
             t->on_pid = (int32_t)kvl(p, "on_pid", 0);
             t->on_tid = (int32_t)kvl(p, "on_tid", 0);
             t->on_chid = (int32_t)kvl(p, "on_chid", 0);
+            t->site = (uint32_t)kvl(p, "site", 0);
         } else if (p[0] == 'C' && isspace((unsigned char)p[1]) && started) {
             if (s->nchannels >= US_MAX_CHANNELS) continue;
             us_channel_t *c = &s->ch[s->nchannels++];
@@ -108,8 +109,10 @@ void us_write_json(FILE *o, const us_snapshot_t *s, const us_report_t *r, const 
         const us_thread_t *t = &s->t[i];
         fprintf(o, "%s{\"pid\":%d,\"tid\":%d,\"name\":", i ? "," : "", (int)t->pid, (int)t->tid);
         json_str(o, t->name);
-        fprintf(o, ",\"prio\":%u,\"rprio\":%u,\"state\":\"%s\",\"on_pid\":%d,\"on_tid\":%d,\"on_chid\":%d}",
+        fprintf(o, ",\"prio\":%u,\"rprio\":%u,\"state\":\"%s\",\"on_pid\":%d,\"on_tid\":%d,\"on_chid\":%d",
                 t->prio, t->rprio, us_state_name(t->state), (int)t->on_pid, (int)t->on_tid, (int)t->on_chid);
+        if (t->site) fprintf(o, ",\"site\":%u", (unsigned)t->site);
+        fputc('}', o);
     }
     fprintf(o, "],\"channels\":[");
     for (int i = 0; i < s->nchannels; i++)

@@ -53,6 +53,9 @@ typedef struct {
     int32_t   on_pid;              /* SEND/REPLY: server pid; MUTEX/JOIN: owner pid */
     int32_t   on_tid;              /* MUTEX/JOIN: owner tid, 0 = unknown */
     int32_t   on_chid;             /* SEND/REPLY: channel id; RECEIVE: own chid */
+    uint32_t  site;                /* where a blocked thread made the call: a return address in the
+                                      process's own executable, as an offset into that file
+                                      (resolve with addr2line on the unstripped binary); 0 = unknown */
 } us_thread_t;
 
 /* A server channel and its creation flags (DCMD_PROC_CHANNELS on QNX). */

@@ -58,6 +58,9 @@ def import_evidence():
                 continue
             with open(p, "rb") as fi, gzip.GzipFile(os.path.join(out, run + ".ndjson.gz"), "wb", mtime=0) as fo:
                 shutil.copyfileobj(fi, fo)
+            sj = os.path.join(src, run + ".sites.json")
+            if os.path.exists(sj):
+                shutil.copy(sj, os.path.join(out, run + ".sites.json"))
 
 
 def summarise(recs):
@@ -91,7 +94,9 @@ def main():
             recs = U.load_ndjson(src)
             big = run in ("system", "mixed") or max(len(r.get("threads", [])) for r in recs if "_bad" not in r) > 100
             every = max(1, len(recs) // (60 if big else 250))
-            payload = U.build_payload(recs, "%s · %s" % (title, tname), every, "%s · %s" % (tname, tdesc.split(",")[0]))
+            sj = os.path.join(SITE, "data", arch, run + ".sites.json")
+            sites = json.load(open(sj, encoding="utf-8")) if os.path.exists(sj) else None
+            payload = U.build_payload(recs, "%s · %s" % (title, tname), every, "%s · %s" % (tname, tdesc.split(",")[0]), sites)
             os.makedirs(os.path.join(SITE, arch), exist_ok=True)
             with open(os.path.join(SITE, arch, run + ".html"), "w", encoding="utf-8", newline="\n") as f:
                 f.write(run_page(U.render(payload)))

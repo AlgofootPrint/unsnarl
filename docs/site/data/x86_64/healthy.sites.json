@@ -1,0 +1,50 @@
+{
+ "knot-fusion": {
+  "13842": [
+   [
+    "server",
+    "knotlab.c:152"
+   ]
+  ],
+  "14097": [
+   [
+    "server",
+    "knotlab.c:158"
+   ],
+   [
+    "call",
+    "knotlab.c:134"
+   ]
+  ]
+ },
+ "knot-planner": {
+  "14097": [
+   [
+    "server",
+    "knotlab.c:158"
+   ],
+   [
+    "call",
+    "knotlab.c:134"
+   ]
+  ]
+ },
+ "knot-ui": {
+  "12983": [
+   [
+    "client",
+    "knotlab.c:194"
+   ]
+  ],
+  "13062": [
+   [
+    "client",
+    "knotlab.c:182"
+   ],
+   [
+    "call",
+    "knotlab.c:134"
+   ]
+  ]
+ }
+}

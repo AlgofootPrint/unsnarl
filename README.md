@@ -124,12 +124,50 @@ Being exact about this matters more than sounding complete.
 | Reports and dashboard render at 1440 px and 390 px | **Verified** from headless-browser screenshots (`docs/img/`) |
 | Fixtures in `tests/fixtures/` and `docs/samples/` | **Synthetic.** Hand-modelled thread tables labelled `source=fixture`, not target captures |
 | Live capture, `/dev/unsnarl`, `knotlab` behaviour on QNX 8.0 | **Captured on target:** see `evidence/` once recorded with `run-scenario.sh` (frames are labelled `source=procfs` and carry real `capture_us`) |
-| Lab scenarios on QNX 8.0 x86_64 (QEMU/KVM, 8 vCPU), 20 ms sampling, 1000 snapshots each | **Measured:** `healthy` and `inherit` 1000/1000 `OK`; `mutex` 1000/1000 `DEADLOCK`; `deadlock` raised `LATENT_CYCLE` at 0.6 s and `DEADLOCK` at 7.7 s; `inversion` raised `NO_INHERIT` in 1000/1000 snapshots and `INVERSION` in 96, and the UI's round trip was 117.6 ms against 20.1 ms with inheritance |
+| Lab scenarios on QNX 8.0 x86_64 (QEMU/KVM, 8 vCPU), 20 ms sampling, 1000 snapshots each | **Measured:** `healthy` and `inherit` 1000/1000 `OK`; `mutex` 1000/1000 `DEADLOCK`; `deadlock` raised `LATENT_CYCLE` at 0.6 s and `DEADLOCK` at 7.6 s; `inversion` raised `NO_INHERIT` in 1000/1000 snapshots and `INVERSION` in 137, and the UI's round trip was 116.6 ms against 20.2 ms with inheritance |
+| Call sites on QNX 8.0 x86_64, same runs | **Measured:** every blocked thread in the seven lab runs resolved to a source line; in `deadlock` the three threads in the cycle wait at `knotlab.c:161` (the logger's log-rotation call), `:182` and `:158`. Recording them raised the median capture from about 2.3 ms to 3.6 ms per 7-thread snapshot |
+| Call sites on aarch64le | **Built, not yet run:** the aarch64 path reads the link register through `DCMD_PROC_GETGREG`; it compiles with `-Werror` but has no recording yet |
 | Same scenarios on QNX 8.0 **aarch64le** (QEMU `virt`, 4 emulated Cortex-A57), `scripts/arm/run-arm.sh` | **Measured:** same verdicts: `healthy`/`inherit` `OK`, `mutex` `DEADLOCK`, `deadlock` warned at 0.7 s and locked at 7.8 s, `inversion` `NO_INHERIT` 1000/1000 and `INVERSION` in 110 (UI 200.5 ms against 20.3 ms); `/dev/unsnarl` served a report |
 | Unscoped watch of the whole QNX 8.0 x86_64 image, 60 s, under SSH copies and disk writes | **Measured:** 598 `OK` and 2 `INCOMPLETE` (a system mutex whose owner could not be read). Before three fixes the same system gave 594 false-alarm snapshots out of 600: procnto's prio-0 idle threads blamed for inversions, resource-manager reads timed as lost replies, and procnto's own program loading counted as a send cycle |
 | Unscoped watch of the whole aarch64le system, 30 s | **Measured:** 300/300 `OK` |
 | Deadlock planted among all system processes (about 269 threads) | **Measured:** `LATENT_CYCLE` at 3.2 s, `DEADLOCK` at 11.8 s; every finding pointed at lab processes. A later watch also found the planted processes still deadlocked after the run, because the cleanup had not killed them |
 | All of the above | **Re-verified:** 15500/15500 snapshots re-derived identically by the host implementation. The evidence is in `docs/site/data/` and CI re-checks it |
+
+## Where in the code
+
+A thread blocked in `MsgSend()` or a mutex lock sits in a libc kernel-call stub. The stub is a leaf function, so the first return address on the thread's stack (on Arm, the link register) leads back to the code that made the call. Unsnarl reads it from `/proc/<pid>/as`, keeps it only if it lands in the process's own executable (from `DCMD_PROC_MAPINFO` and `DCMD_PROC_MAPDEBUG`), and records it as a file offset. On the host, `addr2line` turns it into a function and line, as long as you build with `-g` (the Makefile does):
+
+```sh
+python3 host/unsnarl.py sites evidence/deadlock.ndjson --bin build/qnx-x86_64 -o evidence/deadlock.sites.json
+python3 host/unsnarl.py report evidence/deadlock.ndjson --sites evidence/deadlock.sites.json -o deadlock.html
+```
+
+```
+  knot-logger    +0x3850  server() knotlab.c:161  <-  call() knotlab.c:134
+  knot-planner   +0x3711  server() knotlab.c:158  <-  call() knotlab.c:134
+```
+
+The findings list and the thread table then say where each stuck thread is waiting. If no stack word points into the binary, the site is left empty rather than guessed.
+
+## Pass or fail a test run
+
+`check` turns a recording, or a live stream, into an exit code for CI: 0 when clean, 1 when a finding at or above `--fail-on` (default `warning`) appeared, and 2 when the evidence does not re-verify. Every snapshot is re-derived on the host first, so a forged report cannot pass.
+
+```sh
+python3 host/unsnarl.py check evidence/deadlock.ndjson --junit unsnarl.xml
+ssh root@<target-ip> /tmp/unsnarl/unsnarl watch -j -i 20 -p knot- -r /tmp/unsnarl/ranks.conf -n 1500 \
+  | python3 host/unsnarl.py check - --stop          # stops the run at the first failing finding
+```
+
+```
+unsnarl check: deadlock.ndjson, 1000 snapshots, 1000/1000 re-verified on the host
+  FAIL  DEADLOCK        critical first at 7.64 s (snapshot 383): 3 threads wait on each other in a cycle; none can ever run
+                                 knot-logger/t1 -> knot-logger/t2 -> knot-planner/t1
+  FAIL  LATENT_CYCLE    warning  first at 0.58 s (snapshot 30): send cycle observed: knot-logger <-> knot-planner (violates the send hierarchy)
+result: FAIL (fail on warning and above)
+```
+
+`make test` checks all three exit codes.
 
 ## Kernel trace mode: what sampling cannot see
 

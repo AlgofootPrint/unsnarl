@@ -27,6 +27,7 @@
 #include <devctl.h>
 #include <sys/neutrino.h>
 #include <sys/procfs.h>
+#include <sys/mman.h>
 #include <sys/states.h>
 #include <sys/syspage.h>
 
@@ -87,6 +88,66 @@ static const char *cached_name(int pid)
     if (found) memcpy(e->name, found, sizeof e->name);   /* other half of the table: never overlaps */
     else proc_name(pid, e->name, sizeof e->name);
     return e->name;
+}
+
+/* Call sites. A thread blocked in MsgSend, a mutex lock and the like sits in a
+ * libc kernel-call stub; the stub is a leaf, so the first return address on its
+ * stack (on aarch64: the link register) leads back into the code that made the
+ * call. We take the first word, scanning up to 32 stack words, that points into
+ * an executable mapping of the process's own binary, and record it as an offset
+ * into that file. Measured on the x86_64 QEMU target: for every SEND/REPLY wait
+ * the very first stack word is the caller (knotlab.c:161 for the logger's
+ * log-rotation call that closes the deadlock); mutex waits go through a few libc
+ * frames first, which the scan skips. Nothing is guessed: if no word lands in the
+ * binary, the site stays 0 (unknown). */
+#define US_SITE_WORDS 32
+typedef struct { uint64_t lo, hi, base; } us_seg_t;
+
+static int exe_segments(int fd, const char *name, us_seg_t *seg, int max)
+{
+    procfs_mapinfo maps[128];
+    int nm = 0, n = 0;
+    if (devctl(fd, DCMD_PROC_MAPINFO, maps, sizeof maps, &nm) != EOK) return 0;
+    if (nm > 128) nm = 128;
+    size_t nl = strlen(name);
+    for (int i = 0; i < nm && n < max; i++) {
+        if (!(maps[i].flags & PROT_EXEC)) continue;
+        struct { procfs_debuginfo i; char path[512]; } dbg;
+        memset(&dbg, 0, sizeof dbg);
+        dbg.i.vaddr = maps[i].vaddr;
+        if (devctl(fd, DCMD_PROC_MAPDEBUG, &dbg, sizeof dbg, NULL) != EOK) continue;
+        size_t pl = strlen(dbg.i.path);
+        if (pl < nl || strcmp(dbg.i.path + pl - nl, name) != 0 || (pl > nl && dbg.i.path[pl - nl - 1] != '/')) continue;
+        seg[n].lo = maps[i].vaddr;
+        seg[n].hi = maps[i].vaddr + maps[i].size;
+        seg[n].base = maps[i].vaddr - (uint64_t)maps[i].offset;
+        n++;
+    }
+    return n;
+}
+
+static uint32_t call_site(int asfd, int ctlfd, int tid, uint64_t sp, const us_seg_t *seg, int nseg)
+{
+    uint64_t w[US_SITE_WORDS + 1];
+    int n = 0;
+#if defined(__aarch64__)
+    {   /* the stub returns through x30: try it first */
+        pthread_t t = (pthread_t)tid;
+        procfs_greg g;
+        if (devctl(ctlfd, DCMD_PROC_CURTHREAD, &t, sizeof t, NULL) == EOK &&
+            devctl(ctlfd, DCMD_PROC_GETGREG, &g, sizeof g, NULL) == EOK)
+            w[n++] = g.aarch64.gpr[30];
+    }
+#else
+    (void)ctlfd; (void)tid;
+#endif
+    ssize_t got = sp ? pread(asfd, w + n, US_SITE_WORDS * sizeof w[0], (off_t)sp) : -1;
+    if (got > 0) n += (int)(got / (ssize_t)sizeof w[0]);
+    for (int k = 0; k < n; k++)
+        for (int i = 0; i < nseg; i++)
+            if (w[k] >= seg[i].lo && w[k] < seg[i].hi && w[k] - seg[i].base < 0xFFFFFFFFu)
+                return (uint32_t)(w[k] - seg[i].base);
+    return 0;
 }
 
 static int open_ctl(int pid)
@@ -161,6 +222,7 @@ int us_capture(us_snapshot_t *s, const char *prefix)
         int fd = open_ctl(pid);
         if (fd < 0) continue;                       /* process exited or no permission */
         int first = s->nthreads;
+        uint64_t tsp[512];
         uintptr_t sync_addr[US_MAX_THREADS > 512 ? 512 : US_MAX_THREADS];
         int nsync = 0, sync_idx[512];
         procfs_status st;
@@ -176,6 +238,8 @@ int us_capture(us_snapshot_t *s, const char *prefix)
             t->prio = st.priority;
             t->rprio = st.real_priority;
             t->state = map_state(st.state);
+            t->site = 0;
+            if (s->nthreads - 1 - first < 512) tsp[s->nthreads - 1 - first] = st.sp;
             switch (t->state) {
             case ST_SEND: case ST_REPLY:
                 t->on_pid = st.blocked.connect.pid;
@@ -208,6 +272,29 @@ int us_capture(us_snapshot_t *s, const char *prefix)
                 }
             }
         }
+        /* call sites for the blocked threads of this process */
+        {
+            int need = 0;
+            for (int i = first; i < s->nthreads && i - first < 512; i++) {
+                us_state_t q = s->t[i].state;
+                need |= q == ST_SEND || q == ST_REPLY || q == ST_MUTEX || q == ST_JOIN || q == ST_CONDVAR || q == ST_SEM;
+            }
+            if (need) {
+                us_seg_t seg[4];
+                int nseg = exe_segments(fd, name, seg, 4);
+                char ap[64];
+                snprintf(ap, sizeof ap, "/proc/%d/as", pid);
+                int asfd = nseg ? open(ap, O_RDONLY) : -1;
+                if (asfd >= 0) {
+                    for (int i = first; i < s->nthreads && i - first < 512; i++) {
+                        us_state_t q = s->t[i].state;
+                        if (q == ST_SEND || q == ST_REPLY || q == ST_MUTEX || q == ST_JOIN || q == ST_CONDVAR || q == ST_SEM)
+                            s->t[i].site = call_site(asfd, fd, s->t[i].tid, tsp[i - first], seg, nseg);
+                    }
+                    close(asfd);
+                }
+            }
+        }
         close(fd);
         for (int k = 0; k < nsync; k++)
             s->t[sync_idx[k]].on_tid = mutex_owner(pid, sync_addr[k], s, first, s->nthreads);
@@ -236,9 +323,11 @@ void us_write_snapshot_text(FILE *o, const us_snapshot_t *s)
             (unsigned long long)s->ts_ns, s->source, s->capture_us);
     for (int i = 0; i < s->nthreads; i++) {
         const us_thread_t *t = &s->t[i];
-        fprintf(o, "T pid=%d tid=%d name=%s prio=%u rprio=%u state=%s on_pid=%d on_tid=%d on_chid=%d\n",
+        fprintf(o, "T pid=%d tid=%d name=%s prio=%u rprio=%u state=%s on_pid=%d on_tid=%d on_chid=%d",
                 (int)t->pid, (int)t->tid, t->name, t->prio, t->rprio, us_state_name(t->state),
                 (int)t->on_pid, (int)t->on_tid, (int)t->on_chid);
+        if (t->site) fprintf(o, " site=%u", (unsigned)t->site);
+        fputc('\n', o);
     }
     for (int i = 0; i < s->nchannels; i++)
         fprintf(o, "C pid=%d chid=%d flags=%#x\n", (int)s->ch[i].pid, (int)s->ch[i].chid, (unsigned)s->ch[i].flags);

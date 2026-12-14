@@ -140,6 +140,9 @@ svg.graph{display:block;margin:0 auto;max-width:none}
 .f .d{margin:6px 0 0;color:var(--ink-2);font-size:14px;text-wrap:pretty}
 .f .ch{margin-top:6px;font:400 12.5px/1.6 var(--mono);color:var(--ink-3);word-break:break-word}
 .f .ch b{font-weight:500;color:var(--accent)}
+.f ul.at{list-style:none;margin:8px 0 0;padding:8px 0 0;border-top:1px dashed var(--rule);font:400 12.5px/1.7 var(--mono);color:var(--ink-2)}
+.f ul.at b{font-weight:500;color:var(--ink)}.f ul.at span,td.at span{color:var(--accent)}
+td.at{font-family:var(--mono)}
 .empty{padding:16px 0 4px;color:var(--ink-2);border-top:1px solid var(--rule)}
 .empty strong{display:block;font:600 18px/1.3 var(--sans);color:var(--ok);margin-bottom:4px}
 
@@ -282,7 +285,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
  * except the dashes along live waits. */
 </script>
 <script>
-const DATA = {"label": "inherit \u00b7 synthetic fixture", "target": "synthetic fixture, not a capture", "frames": [{"n": 1, "ts_ns": 0, "source": "fixture", "capture_us": 0, "threads": [{"pid": 4101, "tid": 1, "name": "knot-ui", "prio": 40, "rprio": 40, "state": "REPLY", "on_pid": 4103, "on_tid": 0, "on_chid": 1}, {"pid": 4103, "tid": 1, "name": "knot-fusion", "prio": 40, "rprio": 10, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 1, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "READY", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 2, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 3, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "SIGWAIT", "on_pid": 0, "on_tid": 0, "on_chid": 0}], "report": {"verdict": "OK", "waiting": 1, "deadlocked": 0, "findings": [], "send_edges": [{"from": 4101, "to": 4103, "from_name": "knot-ui", "to_name": "knot-fusion", "seen": 1, "first_ns": 0, "last_ns": 0}]}, "paths": {"4101/1": [[4101, 1], [4103, 1]]}, "verified": true, "ranks": {"knot-ui": 0, "knot-planner": 1, "knot-fusion": 2, "knot-lidar": 3, "knot-logger": 4}}], "verified": 1, "total": 1, "generated": "2026-12-14 12:26:57"};
+const DATA = {"label": "inherit \u00b7 synthetic fixture", "target": "synthetic fixture, not a capture", "frames": [{"n": 1, "ts_ns": 0, "source": "fixture", "capture_us": 0, "threads": [{"pid": 4101, "tid": 1, "name": "knot-ui", "prio": 40, "rprio": 40, "state": "REPLY", "on_pid": 4103, "on_tid": 0, "on_chid": 1}, {"pid": 4103, "tid": 1, "name": "knot-fusion", "prio": 40, "rprio": 10, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 1, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "READY", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 2, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 3, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "SIGWAIT", "on_pid": 0, "on_tid": 0, "on_chid": 0}], "report": {"verdict": "OK", "waiting": 1, "deadlocked": 0, "findings": [], "send_edges": [{"from": 4101, "to": 4103, "from_name": "knot-ui", "to_name": "knot-fusion", "seen": 1, "first_ns": 0, "last_ns": 0}]}, "paths": {"4101/1": [[4101, 1], [4103, 1]]}, "verified": true, "ranks": {"knot-ui": 0, "knot-planner": 1, "knot-fusion": 2, "knot-lidar": 3, "knot-logger": 4}}], "verified": 1, "total": 1, "generated": "2026-12-14 12:48:59"};
 const LIVE = false;
 const COPY = {
   OK:{w:"Unsnarled", l:"Every wait resolves to a thread that can run. No cycles, no inversions."},
@@ -459,6 +462,13 @@ function chainText(fr, chain){
   const pm = procs(fr);
   return chain.map(([p,t])=>`<b>${esc(pm.get(p)?.name || ("pid "+p))}</b>${t?`/t${t}`:""}`).join(" → ");
 }
+/* where a blocked thread made its call, resolved from the recorded return address */
+function atText(t){ return t && t.at && t.at.length ? `${t.at[0][0]}() <span>${esc(t.at[0][1])}</span>` : ""; }
+function sitesText(fr, chain){
+  const rows = chain.filter(([p,t])=>t).map(([p,t])=>{ const th = fr.threads.find(x=>x.pid===p && x.tid===t);
+    return th && th.at ? `<li><b>${esc(th.name)}/t${t}</b> waits in ${atText(th)}</li>` : ""; }).join("");
+  return rows ? `<ul class="at" aria-label="Where in the code">${rows}</ul>` : "";
+}
 function kindName(k){ const s = k.toLowerCase().replace(/_/g," "); return s.charAt(0).toUpperCase() + s.slice(1); }
 function drawFindings(fr){
   const fs = [...fr.report.findings].sort((a,b)=>b.sev-a.sev);
@@ -466,7 +476,7 @@ function drawFindings(fr){
   if(!fs.length){ $("findings").innerHTML = `<li class="empty"><strong>Nothing tangled.</strong>${fr.report.waiting} thread(s) waiting, and every one of them traces back to a thread that can run.</li>`; return; }
   $("findings").innerHTML = fs.map((f,i)=>`<li class="f${sel&&sel.kind===f.kind&&JSON.stringify(sel.chain)===JSON.stringify(f.chain)?" sel":""}" data-i="${i}"><button aria-label="Highlight ${esc(f.kind)} in graph">
     <div class="k"><span class="tag s${f.sev}">${f.sev>=3?"Critical":f.sev===2?"Warning":"Info"}</span>${esc(kindName(f.kind))}${f.dur_ms?`<span class="dur">${f.dur_ms.toLocaleString("en")} ms</span>`:""}</div>
-    <p class="d">${esc(f.detail.charAt(0).toUpperCase() + f.detail.slice(1))}</p><div class="ch">${chainText(fr,f.chain)}</div></button></li>`).join("");
+    <p class="d">${esc(f.detail.charAt(0).toUpperCase() + f.detail.slice(1))}</p><div class="ch">${chainText(fr,f.chain)}</div>${sitesText(fr,f.chain)}</button></li>`).join("");
   $("findings").querySelectorAll(".f").forEach(li=>li.addEventListener("click",()=>{
     const f = fs[+li.dataset.i]; sel = (sel && sel.kind===f.kind && JSON.stringify(sel.chain)===JSON.stringify(f.chain)) ? null : f; draw();
   }));
@@ -497,10 +507,10 @@ $("ticks").addEventListener("keydown", e=>{
 function drawTable(fr){
   const D = new Set(), W = new Set(["SEND","REPLY","MUTEX","JOIN"]);
   fr.report.findings.filter(f=>f.kind==="DEADLOCK"||f.kind==="STUCK_BEHIND").forEach(f=>f.chain.forEach(([p,t])=>D.add(key(p,t))));
-  $("tbl").innerHTML = `<thead><tr><th>pid</th><th>tid</th><th>name</th><th>prio</th><th>real</th><th>state</th><th>blocked on</th><th>blame chain</th></tr></thead><tbody>` +
+  $("tbl").innerHTML = `<thead><tr><th>pid</th><th>tid</th><th>name</th><th>prio</th><th>real</th><th>state</th><th>blocked on</th><th>waiting in</th><th>blame chain</th></tr></thead><tbody>` +
     fr.threads.map(t=>{const k=key(t.pid,t.tid), bp = fr.paths && fr.paths[k];
       const on = (t.state==="SEND"||t.state==="REPLY") ? `pid ${t.on_pid} ch ${t.on_chid}` : (t.state==="MUTEX"||t.state==="JOIN") ? `tid ${t.on_tid||"?"}` : t.state==="RECEIVE" ? `ch ${t.on_chid}` : "";
-      return `<tr class="${D.has(k)?"d":W.has(t.state)?"w":""}"><td>${t.pid}</td><td>${t.tid}</td><td>${esc(t.name)}</td><td>${fr.source==="trace"?"–":t.prio}</td><td>${fr.source==="trace"?"–":t.rprio}</td><td>${t.state}</td><td>${on}</td><td>${bp?bp.map(([p,tt])=>p+"/"+tt).join(" → "):""}</td></tr>`}).join("") + `</tbody>`;
+      return `<tr class="${D.has(k)?"d":W.has(t.state)?"w":""}"><td>${t.pid}</td><td>${t.tid}</td><td>${esc(t.name)}</td><td>${fr.source==="trace"?"–":t.prio}</td><td>${fr.source==="trace"?"–":t.rprio}</td><td>${t.state}</td><td>${on}</td><td class="at">${atText(t)}</td><td>${bp?bp.map(([p,tt])=>p+"/"+tt).join(" → "):""}</td></tr>`}).join("") + `</tbody>`;
 }
 
 $("prev").onclick = ()=>{ if(cur>0){cur--; follow=false; sel=null; draw();} };

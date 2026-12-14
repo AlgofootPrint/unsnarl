@@ -91,6 +91,9 @@ def read_snapshots(path):
                     "state": st if st in STATES else "UNKNOWN",
                     "on_pid": c_strtol(kv.get("on_pid")), "on_tid": c_strtol(kv.get("on_tid")),
                     "on_chid": c_strtol(kv.get("on_chid"))})
+                site = c_strtol(kv.get("site"), 0) & 0xFFFFFFFF
+                if site:
+                    cur["threads"][-1]["site"] = site
             elif cur is not None and len(line) > 1 and line[0] == "C" and line[1].isspace():
                 kv = _kv(line)
                 cur["channels"].append({"pid": c_strtol(kv.get("pid")), "chid": c_strtol(kv.get("chid")),
@@ -456,7 +459,7 @@ def _asset(name):
         return f.read()
 
 
-def build_payload(recs, label, every=1, target=None):
+def build_payload(recs, label, every=1, target=None, sites=None):
     """Every record is re-verified; with every=N only every Nth frame is embedded
     (plus each frame whose verdict changes and the last one), to keep pages small."""
     res = verify_records(recs)
@@ -472,8 +475,12 @@ def build_payload(recs, label, every=1, target=None):
         keep = every <= 1 or k % every == 0 or verdict != prev or k == len(good) - 1
         prev = verdict
         if keep:
+            threads = r["threads"]
+            if sites:   # resolved call sites (see `sites`): shown next to each blocked thread
+                threads = [dict(t, at=sites[t["name"]][str(t["site"])]) if t.get("site") and str(t["site"]) in sites.get(t["name"], {})
+                           else t for t in threads]
             frames.append({"n": i + 1, "ts_ns": r["ts_ns"], "source": r.get("source"), "capture_us": r.get("capture_us", 0),
-                           "threads": r["threads"], "report": r["report"], "paths": paths, "verified": v["ok"],
+                           "threads": threads, "report": r["report"], "paths": paths, "verified": v["ok"],
                            "ranks": r.get("config", {}).get("ranks", {})})
     return {"label": label, "target": target, "frames": frames, "verified": sum(1 for v in res if v["ok"]),
             "total": len(res), "generated": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -489,7 +496,8 @@ def render(payload, live=False):
 
 def cmd_report(a):
     recs = load_ndjson(a.log)
-    payload = build_payload(recs, a.label or os.path.basename(a.log), a.every, a.target)
+    sites = json.load(open(a.sites, encoding="utf-8")) if a.sites else None
+    payload = build_payload(recs, a.label or os.path.basename(a.log), a.every, a.target, sites)
     with open(a.o, "w", encoding="utf-8", newline="\n") as f:
         f.write(render(payload))
     print("wrote %s (%d frames, %d/%d independently re-verified)" % (a.o, len(payload["frames"]), payload["verified"], payload["total"]))
@@ -675,7 +683,153 @@ def cmd_selftest(a):
         caught = not all(r["ok"] for r in verify_records(recs))
         fails += not caught
         print("  %-26s %s" % (label, "yes" if caught else "NO  <-- verify accepted tampered evidence"))
+
+    # Gate: `check` must pass a clean run, fail a broken one, and refuse forged evidence.
+    import io, contextlib
+    def gate(recs, *extra):
+        path = os.path.join(tdir, "gate.ndjson")
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            for r in recs:
+                fh.write(json.dumps(r) + "\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            return main(["check", path] + list(extra))
+    def replayed(name):
+        p = subprocess.run([a.bin, "replay", os.path.join(fx, name + ".snap"), "-r", ranks], capture_output=True, text=True)
+        return load_ndjson(p.stdout.splitlines())
+    gates = [("healthy run passes", gate(replayed("healthy")), 0),
+             ("deadlock run fails", gate(good), 1),
+             ("latent cycle passes at --fail-on critical", gate(replayed("latent"), "--fail-on", "critical"), 0),
+             ("forged evidence refused", gate(forged), 2)]
+    print("\ncheck (CI gate)                              exit")
+    for label, got, want in gates:
+        fails += got != want
+        print("  %-42s %d %s" % (label, got, "PASS" if got == want else "FAIL (expected %d)" % want))
     return 1 if fails else 0
+
+
+SEV_NAME = {3: "critical", 2: "warning", 1: "info"}
+
+
+def _iter_records(src):
+    """Records from a file (.ndjson / .ndjson.gz) or '-' for stdin, one at a time, so a
+    live `unsnarl watch -j` stream can be checked while it runs."""
+    if src == "-":
+        lines = sys.stdin
+    else:
+        lines = (gzip.open if src.endswith(".gz") else open)(src, "rt", encoding="utf-8")
+    for i, line in enumerate(lines, 1):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            yield json.loads(line)
+        except json.JSONDecodeError as e:
+            yield {"_bad": "line %d: %s" % (i, e)}
+
+
+def cmd_check(a):
+    """Pass/fail gate for a test run: exit 0 clean, 1 a finding at or above --fail-on, 2 bad evidence."""
+    floor = {"critical": 3, "warning": 2, "info": 1}[a.fail_on]
+    ignore = {k.strip().upper() for k in (a.ignore or "").split(",") if k.strip()}
+    hist, n, verified, bad, t0, first = None, 0, 0, [], None, {}
+    for r in _iter_records(a.log):
+        n += 1
+        if "_bad" in r:
+            bad.append("record %d unparseable (%s)" % (n, r["_bad"]))
+            continue
+        cfg = r.get("config", {})
+        if hist is None:
+            hist = History(cfg.get("long_block_ms", 2000), cfg.get("ranks", {}), cfg.get("sync_block_ms", 0))
+            t0 = 0 if r.get("source") == "trace" else r["ts_ns"]
+        mine, _ = analyse({"ts_ns": r["ts_ns"], "threads": r["threads"], "channels": r.get("channels", [])}, hist)
+        try:
+            same = canon(mine) == canon(r.get("report", {}))
+        except (KeyError, TypeError):
+            same = False
+        if not same:
+            bad.append("record %d: host recomputation differs from target report" % n)
+            continue
+        verified += 1
+        names = {(t["pid"], t["tid"]): t["name"] for t in r["threads"]}
+        for f in mine["findings"]:
+            if f["sev"] >= floor and f["kind"] not in ignore and f["kind"] not in first:
+                who = " -> ".join("%s/t%d" % (names.get((p_, t_), "pid %d" % p_), t_) if t_ else names.get((p_, 0), next(
+                    (v for (pp, _), v in names.items() if pp == p_), "pid %d" % p_)) for p_, t_ in f.get("chain", []))
+                first[f["kind"]] = {"sev": f["sev"], "t": (r["ts_ns"] - t0) / 1e9, "n": n, "detail": f["detail"], "who": who}
+                if a.stop:
+                    break
+        if a.stop and first:
+            break
+    src = "stdin" if a.log == "-" else os.path.basename(a.log)
+    print("unsnarl check: %s, %d snapshots, %d/%d re-verified on the host" % (src, n, verified, n))
+    for k, f in sorted(first.items(), key=lambda kv: (-kv[1]["sev"], kv[1]["t"])):
+        print("  FAIL  %-15s %-8s first at %.2f s (snapshot %d): %s" % (k, SEV_NAME[f["sev"]], f["t"], f["n"], f["detail"]))
+        if f["who"]:
+            print("        %-15s %-8s %s" % ("", "", f["who"]))
+    for b in bad[:10]:
+        print("  BAD   " + b)
+    code = 2 if bad or not n else (1 if first else 0)
+    print("result: %s (fail on %s and above%s)" % (["PASS", "FAIL", "EVIDENCE DID NOT VERIFY"][code], a.fail_on,
+          ", ignoring " + ",".join(sorted(ignore)) if ignore else ""))
+    if a.junit:
+        from xml.sax.saxutils import quoteattr, escape
+        cases = ['<testcase classname="unsnarl" name="evidence re-verifies">%s</testcase>' % (
+            '<failure message=%s/>' % quoteattr("; ".join(bad[:5]) or "no records") if code == 2 else "")]
+        for k, f in sorted(first.items()):
+            cases.append('<testcase classname="unsnarl" name=%s><failure message=%s>%s</failure></testcase>' % (
+                quoteattr(k), quoteattr("%s at %.2f s: %s" % (k, f["t"], f["detail"])), escape(f["who"])))
+        if not first:
+            cases.append('<testcase classname="unsnarl" name="no findings at or above %s"/>' % a.fail_on)
+        with open(a.junit, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write('<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="unsnarl" tests="%d" failures="%d">%s</testsuite>\n'
+                     % (len(cases), len(first) + (code == 2), "".join(cases)))
+    return code
+
+
+def resolve_sites(recs, bins, addr2line="addr2line"):
+    """{process name: {offset: [[func, "file:line"], ...]}} for every call site in the records.
+    `bins` maps a process name to its unstripped binary (or is a directory holding them).
+    Frames run outermost first, so the first entry is the caller that matters."""
+    want = {}
+    for r in recs:
+        for t in r.get("threads", []) if "_bad" not in r else []:
+            if t.get("site"):
+                want.setdefault(t["name"], set()).add(t["site"])
+    out = {}
+    for name, offs in sorted(want.items()):
+        exe = os.path.join(bins, name) if os.path.isdir(bins) else bins
+        if not os.path.exists(exe):
+            continue
+        offs = sorted(offs)
+        # a return address points after the call: look up the byte before it
+        # -a prints each address before its group of (function, file:line) pairs; -i adds inlined frames
+        p_ = subprocess.run([addr2line, "-a", "-f", "-i", "-e", exe] + ["%#x" % (o - 1) for o in offs],
+                            capture_output=True, text=True)
+        cur, groups = None, {}
+        it = iter(p_.stdout.splitlines())
+        for line in it:
+            if line.startswith("0x"):
+                cur = int(line, 16) + 1
+                groups[cur] = []
+            elif cur is not None:
+                loc = next(it, "??:0")
+                loc = loc.split(" (discriminator")[0]
+                groups[cur].append([line, os.path.basename(loc.split(":")[0]) + ":" + loc.rsplit(":", 1)[-1]])
+        out[name] = {str(o): list(reversed(g)) for o, g in groups.items() if g and g[0][0] != "??"}
+    return out
+
+
+def cmd_sites(a):
+    recs = load_ndjson(a.log)
+    out = resolve_sites(recs, a.bin, a.addr2line)
+    with open(a.o, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(out, f, indent=1, sort_keys=True)
+    n = sum(len(v) for v in out.values())
+    print("wrote %s: %d call sites in %d programs" % (a.o, n, len(out)))
+    for name, m in out.items():
+        for off, frames in sorted(m.items(), key=lambda kv: int(kv[0])):
+            print("  %-14s +%#06x  %s" % (name, int(off), "  <-  ".join("%s() %s" % (f, l) for f, l in frames)))
+    return 0
 
 
 def cmd_trace(a):
@@ -717,6 +871,7 @@ def main(argv=None):
     p = sp.add_parser("report"); p.add_argument("log"); p.add_argument("-o", default="unsnarl-report.html"); p.add_argument("--label")
     p.add_argument("--every", type=int, default=1, help="embed every Nth frame (all frames are still verified)")
     p.add_argument("--target", help="target description shown in the header, e.g. 'QNX 8.0 aarch64le'")
+    p.add_argument("--sites", help="call sites resolved by `sites`, shown next to each blocked thread")
     p = sp.add_parser("live"); p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--replay", help="feed a recorded NDJSON file at its original pace instead of stdin")
     p.add_argument("--speed", type=float, default=1.0)
@@ -725,10 +880,20 @@ def main(argv=None):
     p.add_argument("-o", help="output .snap (default: next to the input)"); p.add_argument("-r")
     p.add_argument("-l", type=int, default=2000); p.add_argument("-i", type=int, default=20, help="sampling interval to compare with, ms")
     p.add_argument("--top", type=int, default=12); p.add_argument("--json", help="write the edge table as JSON")
+    p = sp.add_parser("check", help="pass/fail gate for a test run: exit 0 clean, 1 findings, 2 bad evidence")
+    p.add_argument("log", help="recorded NDJSON(.gz), or - to read a live `unsnarl watch -j` stream from stdin")
+    p.add_argument("--fail-on", choices=["critical", "warning", "info"], default="warning")
+    p.add_argument("--ignore", help="comma-separated finding kinds to accept, e.g. LONG_BLOCK")
+    p.add_argument("--stop", action="store_true", help="exit at the first failing finding (for live streams)")
+    p.add_argument("--junit", help="also write a JUnit XML report for CI")
+    p = sp.add_parser("sites", help="resolve recorded call sites to source lines with addr2line")
+    p.add_argument("log"); p.add_argument("--bin", required=True, help="unstripped binary, or a directory of them named like the processes")
+    p.add_argument("-o", required=True, help="output JSON, e.g. evidence/deadlock.sites.json")
+    p.add_argument("--addr2line", default=os.environ.get("ADDR2LINE", "addr2line"))
     p = sp.add_parser("stats"); p.add_argument("log")
     p = sp.add_parser("selftest"); p.add_argument("--bin", default=os.path.join(ROOT, "build", "host", "unsnarl"))
     a = ap.parse_args(argv)
-    return {"analyse": cmd_analyse, "verify": cmd_verify, "report": cmd_report, "live": cmd_live, "stats": cmd_stats, "selftest": cmd_selftest, "trace": cmd_trace}[a.cmd](a) or 0
+    return {"analyse": cmd_analyse, "verify": cmd_verify, "report": cmd_report, "live": cmd_live, "stats": cmd_stats, "selftest": cmd_selftest, "trace": cmd_trace, "check": cmd_check, "sites": cmd_sites}[a.cmd](a) or 0
 
 
 if __name__ == "__main__":

@@ -31,13 +31,13 @@ all: host
 qnx: $(QNXOUT)/unsnarl lab
 
 $(QNXOUT)/unsnarl: $(SRC) src/*.h | $(QNXOUT)
-	$(QCC) -V$(QVARIANT) $(CFLAGS) -D_QNX_SOURCE -o $@ $(SRC)
+	$(QCC) -V$(QVARIANT) $(CFLAGS) -g -D_QNX_SOURCE -o $@ $(SRC)
 
 lab: $(QNXOUT)/knotlab
 	cd $(QNXOUT) && for r in $(LAB_ROLES); do cp -f knotlab $$r; done
 
 $(QNXOUT)/knotlab: lab/knotlab.c | $(QNXOUT)
-	$(QCC) -V$(QVARIANT) $(CFLAGS) -D_QNX_SOURCE -o $@ lab/knotlab.c
+	$(QCC) -V$(QVARIANT) $(CFLAGS) -g -D_QNX_SOURCE -o $@ lab/knotlab.c
 
 $(QNXOUT) $(HOSTOUT):
 	mkdir -p $@
