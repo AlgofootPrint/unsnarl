@@ -538,6 +538,8 @@ if(DATA && DATA.generated) $("foot").textContent = `unsnarl · ${DATA.label} · 
  * ?play replays the run from the first snapshot, once, until the viewer touches it. */
 const Q = new URLSearchParams(location.search);
 if(Q.has("embed")) document.documentElement.classList.add("embed");
+/* ?at=N opens on snapshot N of the timeline (1-based), so a link can point at one moment. */
+if(Q.has("at") && frames.length){ const n = parseInt(Q.get("at"), 10); if(n >= 1){ cur = Math.min(n, frames.length) - 1; follow = cur === frames.length-1; } }
 if(Q.has("play") && !LIVE && frames.length > 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches){
   cur = 0; follow = false;
   let stopped = false;
