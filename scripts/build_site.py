@@ -278,7 +278,7 @@ header nav{align-self:stretch;align-items:stretch}header nav a{display:flex;alig
 .more{margin:16px 0 0;font-weight:500}
 .steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:0 0 72px}
 .steps>div{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:24px}
-.steps h3{font:600 16px/1.3 var(--sans);margin:0 0 8px}.steps p{margin:0;color:var(--ink-2);font-size:15px}
+.steps h2{font:600 16px/1.3 var(--sans);margin:0 0 8px}.steps p{margin:0;color:var(--ink-2);font-size:15px}
 .flow{list-style:none;counter-reset:f;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .flow li{counter-increment:f;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:6px}
 .flow b{font:600 15px/1.3 var(--sans)}.flow b::before{content:counter(f) ". ";color:var(--ink-3);font-weight:500}
@@ -319,7 +319,7 @@ table.runs th b{display:block;font:600 15px/1.3 var(--sans)}table.runs th span{d
 table.runs tbody th{width:30%;padding:18px 20px;text-align:left;vertical-align:top;border-top:1px solid var(--rule)}
 table.runs tbody th b{font-size:15px}
 table.runs td{border-top:1px solid var(--rule);border-left:1px solid var(--rule);padding:0;vertical-align:top;width:35%}
-td.na{color:var(--ink-3);font-size:14px;padding:18px 20px}
+table.runs td.na{color:var(--ink-3);font-size:14px;padding:18px 20px}
 a.run{display:flex;flex-direction:column;gap:8px;padding:18px 20px;text-decoration:none;color:var(--ink);height:100%;transition:background-color 150ms var(--ease)}
 @media (hover:hover){a.run:hover{background:#F7F9FB}}
 a.run:focus-visible{outline-offset:-2px;border-radius:0}
