@@ -61,19 +61,21 @@ def import_evidence():
 
 
 def summarise(recs):
-    counts, first = {}, {}
+    counts, first, kinds = {}, {}, {}
     t0 = 0 if recs[0].get("source") == "trace" else recs[0]["ts_ns"]   # trace times count from the trace start
     for r in recs:
         if "_bad" in r:
             continue
         v = r["report"]["verdict"]
         counts[v] = counts.get(v, 0) + 1
+        for k in {f["kind"] for f in r["report"]["findings"]}:
+            kinds[k] = kinds.get(k, 0) + 1
         for f in r["report"]["findings"]:
             first.setdefault(f["kind"], (r["ts_ns"] - t0) / 1e9)
     worst = min(counts, key=ORDER.index)
     caps = sorted(r.get("capture_us", 0) for r in recs if "_bad" not in r)
     threads = sorted(len(r["threads"]) for r in recs if "_bad" not in r)
-    return {"counts": counts, "first": first, "worst": worst, "cap_med": caps[len(caps) // 2],
+    return {"counts": counts, "first": first, "kinds": kinds, "n": sum(counts.values()), "worst": worst, "cap_med": caps[len(caps) // 2],
             "threads": threads[len(threads) // 2]}
 
 
@@ -178,6 +180,104 @@ def trace_page(t):
 </section>""" % (vcards(t), t["rows"])
 
 
+def proof_line(total_v, total_n, nruns):
+    return ('<p class="proofline"><b>%s of %s</b> recorded snapshots re-checked identically by a second, independent '
+            'implementation, across <b>%d runs</b> on x86_64 and Arm. <a href="check.html">Check it yourself</a></p>'
+            % (format(total_v, ","), format(total_n, ","), nruns))
+
+
+def tile_text(arch, run, s):
+    f, k, n = s["first"], s["kinds"], s["n"]
+    if run in ("deadlock", "mixed") and "DEADLOCK" in f and "LATENT_CYCLE" in f:
+        lead = "Among %d threads: w" % s["threads"] if run == "mixed" else "W"
+        return "%sarned at %.1f&nbsp;s, locked up at %.1f&nbsp;s." % (lead, f["LATENT_CYCLE"], f["DEADLOCK"])
+    if run == "inversion" and "NO_INHERIT" in k:
+        return "Missing priority inheritance flagged in %s of %s snapshots." % (format(k["NO_INHERIT"], ","), format(n, ","))
+    if run == "flash.trace" and "LATENT_CYCLE" in f:
+        return "Found %.2f&nbsp;s into a 5&nbsp;s kernel trace. Sampling saw nothing." % f["LATENT_CYCLE"]
+    if run == "lostreply" and "LOST_REPLY" in f:
+        return "Flagged at %.1f&nbsp;s, once the reply was 2&nbsp;s overdue." % f["LOST_REPLY"]
+    if run == "mutex" and "DEADLOCK" in f:
+        return "Locked from the first snapshot; both owners named."
+    return "%s snapshots." % format(n, ",")
+
+
+TILES = [("x86_64", "deadlock", "Two programs waiting on each other"),
+         ("x86_64", "inversion", "Urgent work stuck behind slow work"),
+         ("x86_64", "flash.trace", "A loop too fast to sample"),
+         ("x86_64", "lostreply", "A server that never answers"),
+         ("x86_64", "mixed", "The same bug, hidden in a whole system"),
+         ("aarch64le", "deadlock", "The same deadlock, on Arm")]
+DEMOS = [("x86_64/deadlock.html", "Deadlock", "Send-cycle deadlock · x86_64"),
+         ("x86_64/inversion.html", "Inversion", "Priority inversion · x86_64"),
+         ("x86_64/flash.trace.html", "Kernel trace", "Microsecond cycle, from the kernel trace · x86_64"),
+         ("x86_64/lostreply.html", "Lost reply", "Lost reply · x86_64")]
+
+
+def overview_html(cells, proof):
+    tiles = []
+    for arch, run, head in TILES:
+        s = cells.get((arch, run))
+        if not s:
+            continue
+        tiles.append('<a class="tile" href="%s/%s.html"><span class="v %s"><i></i>%s</span><b>%s</b><p>%s</p>'
+                     '<span class="tbar" aria-hidden="true">%s</span></a>' % (
+                         arch, run, TONE[s["worst"]], WORD[s["worst"]] if run != "flash.trace" else "Latent cycle", head,
+                         tile_text(arch, run, s),
+                         "".join('<i class="%s" style="flex:%d"></i>' % (TONE[v], s["counts"][v]) for v in ORDER if v in s["counts"])))
+    tabs = "".join('<button type="button" role="tab" aria-selected="%s" data-src="%s" data-cap="%s">%s</button>' % (
+        "true" if i == 0 else "false", src, html.escape(cap), name) for i, (src, name, cap) in enumerate(DEMOS))
+    return """<section class="demo-h"><div><h1>See every wait on your QNX system.</h1>
+<p class="lede">Unsnarl shows which programs are waiting for which, and points at deadlocks, priority inversions and lost replies. The dashboard below is a real recording from a QNX&nbsp;8.0 target, playing back.</p></div>
+<div class="btns"><a class="btn p" id="full" href="x86_64/deadlock.html">Open full screen</a><a class="btn s" href="runs.html">All runs</a></div></section>
+<div class="frame"><div class="fbar"><div class="ftabs" role="tablist" aria-label="Recording to show">%s</div>
+<span class="fcap" id="fcap">%s</span><button type="button" class="replay" id="replay"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Replay</button></div>
+<div class="vp" id="vp"><iframe id="demo" src="%s?embed&amp;play" title="Live Unsnarl dashboard"></iframe>
+<span class="pin" id="pin1" aria-hidden="true">1</span><span class="pin" id="pin2" aria-hidden="true">2</span><span class="pin" id="pin3" aria-hidden="true">3</span></div></div>
+<ol class="notes"><li><b><span>1</span>The verdict</b><p>One word for the whole system. Green is fine, amber is a warning, red means some threads can never run again.</p></li>
+<li><b><span>2</span>The timeline</b><p>One bar per snapshot. Watch it go from green to amber to red, then drag across it to go back in time.</p></li>
+<li><b><span>3</span>The graph and findings</b><p>Boxes are programs, arrows are waits. A red loop is a deadlock; the list beside it says the same thing in words.</p></li></ol>
+<section class="block"><h2>Try another recording</h2><p class="sub">Each one is a real run. Pick a problem and watch Unsnarl find it.</p>
+<div class="tiles">%s</div></section>
+%s
+<script>
+(() => {
+  const vp = document.getElementById("vp"), fr = document.getElementById("demo"), cap = document.getElementById("fcap"),
+        full = document.getElementById("full"), tabs = [...document.querySelectorAll(".ftabs [role=tab]")];
+  let src = tabs[0].dataset.src;
+  const width = () => vp.clientWidth < 700 ? vp.clientWidth : 1440;   /* phones get the dashboard's own phone layout */
+  function fit(){
+    const W = width(), k = vp.clientWidth / W;
+    fr.style.width = W + "px"; fr.style.transform = "scale(" + k + ")"; fr.style.height = (vp.clientHeight / k) + "px";
+    pins(k);
+  }
+  function pins(k){
+    k = k || vp.clientWidth / width();
+    let d; try { d = fr.contentDocument; } catch(e){ return; }
+    if(!d) return;
+    [["#vword", "pin1"], [".timeline", "pin2"], [".graph-col", "pin3"]].forEach(([sel, id]) => {
+      const el = d.querySelector(sel), p = document.getElementById(id);
+      if(!el){ p.hidden = true; return; }
+      const r = el.getBoundingClientRect(), y = r.top * k + 6;
+      p.hidden = y < 0 || y > vp.clientHeight - 20;
+      p.style.left = Math.max(4, r.left * k - 30) + "px"; p.style.top = y + "px";
+    });
+  }
+  function load(s){ src = s; fr.src = s + "?embed&play"; full.href = s; }
+  fr.addEventListener("load", () => { fit(); try { fr.contentWindow.addEventListener("scroll", () => pins()); } catch(e){} setTimeout(pins, 300); });
+  addEventListener("resize", fit);
+  document.getElementById("replay").onclick = () => load(src);
+  tabs.forEach((t, i) => {
+    t.onclick = () => { tabs.forEach(x => { x.setAttribute("aria-selected", x === t); x.tabIndex = x === t ? 0 : -1; }); cap.textContent = t.dataset.cap; load(t.dataset.src); };
+    t.onkeydown = e => { const j = e.key === "ArrowRight" ? (i+1) %% tabs.length : e.key === "ArrowLeft" ? (i-1+tabs.length) %% tabs.length : -1;
+      if(j >= 0){ e.preventDefault(); tabs[j].focus(); tabs[j].click(); } };
+    if(i) t.tabIndex = -1;
+  });
+  fit();
+})();
+</script>""" % (tabs, html.escape(DEMOS[0][2]), DEMOS[0][0], "".join(tiles), proof)
+
+
 TABS = [("index.html", "Overview"), ("trace.html", "Kernel trace"), ("runs.html", "Runs"), ("check.html", "How to check")]
 
 
@@ -209,13 +309,7 @@ def write_pages(cells, total_v, total_n):
         ("x86_64", "mixed", "Deadlock among system threads", "The same deadlock, found among every process on the target."),
         ("aarch64le", "deadlock", "The same deadlock on Arm", "Recorded on an emulated aarch64le QNX 8.0 target.")])
     pages = {
-        "index.html": ("Unsnarl for QNX 8.0", """<section class="hero">
-<h1>Find the IPC deadlock before it ships.</h1>
-<p class="lede">Unsnarl reads every thread&rsquo;s blocking state on a QNX 8.0 target, builds the wait-for graph and names deadlocks, priority inversions and lost replies. Every run on this site was recorded on a real QNX target and re-checked by a second implementation on the host.</p>
-%s</section>
-%s<section class="block"><h2>Start with these runs</h2><ul class="start">%s</ul>
-<p class="more"><a href="runs.html">See all %d recorded runs &rarr;</a></p></section>""" % (proof, ("""<section class="block"><h2>A send cycle that sampling cannot see</h2>
-<p class="sub">The same run, watched two ways. <a href="trace.html">Read how the kernel trace finds it &rarr;</a></p>%s</section>""" % vcards(t)) if t else "", start, len(cells))),
+        "index.html": ("Unsnarl for QNX 8.0", overview_html(cells, proof_line(total_v, total_n, len(cells)))),
         "trace.html": ("Kernel trace mode · Unsnarl", '<div class="page-h"><h1>Kernel trace mode</h1><p class="lede">Sampling sees what a thread is doing every 20&nbsp;ms. The kernel trace sees every state change, so a cycle made of microsecond waits cannot hide.</p></div>' + trace_page(t)),
         "runs.html": ("Recorded runs · Unsnarl", """<div class="page-h"><h1>Every recorded run</h1><p class="lede">Choose a run to replay it. The graph, findings and timeline are the recorded snapshots, not a mock-up.</p>%s</div>
 <div class="tbl"><table class="runs"><thead><tr><th scope="col"><b>Scenario</b><span>What the lab or the system was doing</span></th>%s</tr></thead><tbody>
@@ -333,6 +427,39 @@ a.run:focus-visible{outline-offset:-2px;border-radius:0}
 .notes p{margin:0;font-size:15px;color:var(--ink-2);text-wrap:pretty}
 code{font:400 .875em var(--mono);background:var(--sunk);padding:1px 5px;border-radius:4px;color:var(--ink)}
 footer{border-top:1px solid var(--rule);padding:24px 0 48px;color:var(--ink-3);font-size:13px}
+.demo-h{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end;padding:48px 0 28px}
+.demo-h h1{margin:0 0 12px}.demo-h .lede{margin:0}
+.btns{display:flex;gap:10px}
+.btn{display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:8px;font:600 15px var(--sans);text-decoration:none;white-space:nowrap;transition:background-color 150ms var(--ease),border-color 150ms var(--ease)}
+.btn.p{background:var(--ink);color:#fff}.btn.s{color:var(--ink);border:1px solid var(--rule-2);background:var(--surface)}
+@media (hover:hover){.btn.p:hover{background:#26324A}.btn.s:hover{border-color:var(--ink-3)}}
+.frame{background:var(--surface);border:1px solid var(--rule);border-radius:14px;box-shadow:0 1px 2px rgba(14,21,36,.06),0 24px 48px -28px rgba(14,21,36,.28);overflow:hidden}
+.fbar{display:flex;align-items:center;gap:12px;padding:8px 10px 8px 8px;border-bottom:1px solid var(--rule)}
+.ftabs{display:flex;gap:2px}
+.ftabs [role=tab]{appearance:none;border:0;background:none;font:500 14px var(--sans);color:var(--ink-3);padding:8px 12px;border-radius:7px;cursor:pointer;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+@media (hover:hover){.ftabs [role=tab]:hover{background:var(--sunk);color:var(--ink)}}
+.ftabs [role=tab][aria-selected=true]{background:var(--sunk);color:var(--ink)}
+.fcap{margin-left:auto;font:400 13px var(--sans);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.replay{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--rule-2);border-radius:7px;background:var(--surface);font:500 13px var(--sans);color:var(--ink);cursor:pointer}
+.replay svg{width:14px;height:14px}
+@media (hover:hover){.replay:hover{border-color:var(--ink-3)}}
+.vp{position:relative;height:640px;overflow:hidden;background:var(--bg)}
+.vp iframe{position:absolute;top:0;left:0;width:1440px;border:0;transform-origin:0 0}
+.pin{position:absolute;z-index:2;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font:600 12.5px var(--sans);box-shadow:0 0 0 3px #fff;pointer-events:none;transition:top 150ms var(--ease)}
+.notes{list-style:none;margin:0;padding:24px 0 8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.notes b{display:flex;gap:10px;align-items:center;font:600 16px var(--sans);margin-bottom:4px}
+.notes b span{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:12.5px;flex:none}
+.notes p{margin:0 0 0 34px;color:var(--ink-2);font-size:15px;text-wrap:pretty}
+.block{margin-top:56px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:20px}
+.tile{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:18px 20px 16px;text-decoration:none;color:var(--ink);transition:border-color 150ms var(--ease)}
+@media (hover:hover){.tile:hover{border-color:var(--ink-3)}}
+.tile .v{display:flex;align-items:center;gap:8px;font:600 13.5px var(--sans)}.tile .v i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.tile b{font:600 17px/1.3 var(--sans)}.tile p{margin:0;color:var(--ink-2);font-size:14.5px;flex:1}
+.tbar{display:flex;gap:1px;height:4px;margin-top:8px;border-radius:2px;overflow:hidden}.tbar i.crit{background:var(--crit)}.tbar i.warn{background:#E9B663}.tbar i.ok{background:#BFE3D3}
+.proofline{margin:48px 0 0;padding:20px 0 0;border-top:1px solid var(--rule);color:var(--ink-2);font-size:15px}.proofline b{color:var(--ink);font-weight:600}
+@media (max-width:900px){.demo-h{grid-template-columns:minmax(0,1fr)}.notes,.tiles{grid-template-columns:minmax(0,1fr)}.vp{height:440px}.fcap{display:none}}
+@media (max-width:560px){.vp{height:560px}.pin{display:none}.notes p{margin-left:0}.ftabs{overflow-x:auto}.ftabs [role=tab]{padding:8px 10px;white-space:nowrap}}
 @media (max-width:1000px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:860px){.flow{grid-template-columns:minmax(0,1fr)}.start,.steps{grid-template-columns:minmax(0,1fr)}.notes{grid-template-columns:minmax(0,1fr);gap:24px}.vs{grid-template-columns:minmax(0,1fr)}.trace{padding:24px 20px}}
 @media (max-width:760px){.wrap{padding:0 16px}.hero{padding:44px 0 28px}header nav a{padding:8px}
