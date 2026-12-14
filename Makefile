@@ -53,7 +53,7 @@ test: host
 deploy:
 	@test -n "$(TARGET)" || (echo "usage: make deploy TARGET=root@<target-ip>"; exit 2)
 	ssh $(TARGET) mkdir -p /tmp/unsnarl
-	scp $(QNXOUT)/unsnarl $(QNXOUT)/knotlab $(addprefix $(QNXOUT)/,$(LAB_ROLES)) lab/ranks.conf scripts/run-scenario.sh $(TARGET):/tmp/unsnarl/
+	scp $(QNXOUT)/unsnarl $(QNXOUT)/knotlab $(addprefix $(QNXOUT)/,$(LAB_ROLES)) lab/ranks.conf scripts/run-scenario.sh scripts/trace-scenario.sh scripts/trace-live.sh $(TARGET):/tmp/unsnarl/
 
 clean:
 	rm -rf build

@@ -166,7 +166,7 @@ table.runs td:nth-of-type(1)::before{content:"x86_64"}table.runs td:nth-of-type(
 </style></head><body>
 <header><div class="wrap"><a class="brand" href="index.html"><svg class="mark" viewBox="0 0 64 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Unsnarl"><path d="M2 22 C 14 22, 18 22, 22 16 C 27 8, 38 6, 38 14 C 38 22, 26 22, 28 14 C 30 8, 40 22, 62 22" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="62" cy="22" r="0" /></svg>
 <span>unsnarl</span><small>for QNX 8.0</small></a>
-<nav aria-label="Site"><a href="index.html">Overview</a><a href="trace.html">Kernel trace</a><a href="runs.html">Runs</a><a href="check.html" aria-current="page">How to check</a></nav></div></header>
+<nav aria-label="Site"><a href="index.html">Overview</a><a href="trace.html">Kernel trace</a><a href="runs.html">Runs</a><a href="use.html">Use it</a><a href="check.html" aria-current="page">How to check</a></nav></div></header>
 <main class="wrap">
 <section class="demo-h"><div><h1>Don&rsquo;t take our word for it. Check it.</h1><p class="lede">Every page on this site is made from recorded data that ships with the project. Two separate programs judged every snapshot and had to agree. These commands let you redo that on your own computer, no QNX target needed.</p></div></section>
 <ol class="checks">
@@ -174,7 +174,7 @@ table.runs td:nth-of-type(1)::before{content:"x86_64"}table.runs td:nth-of-type(
 <pre class="out">unsnarl verify: 1000 records (source: procfs)
   recomputed on host and identical to target: 1000/1000
   verdicts: DEADLOCK=616, OK=31, RISK=353</pre></div></li>
-<li><span class="n">2</span><div><h2>Re-check every page on this site</h2><p>Same check, for all 20 recordings: 16,879 snapshots in total.</p><div class="cmd"><code>for f in docs/site/data/*/*.ndjson.gz; do python3 host/unsnarl.py verify &quot;$f&quot;; done</code><button type="button" class="copy" data-copy="for f in docs/site/data/*/*.ndjson.gz; do python3 host/unsnarl.py verify &quot;$f&quot;; done">Copy</button></div></div></li>
+<li><span class="n">2</span><div><h2>Re-check every page on this site</h2><p>Same check, for all 21 recordings: 17,163 snapshots in total.</p><div class="cmd"><code>for f in docs/site/data/*/*.ndjson.gz; do python3 host/unsnarl.py verify &quot;$f&quot;; done</code><button type="button" class="copy" data-copy="for f in docs/site/data/*/*.ndjson.gz; do python3 host/unsnarl.py verify &quot;$f&quot;; done">Copy</button></div></div></li>
 <li><span class="n">3</span><div><h2>Run the test suite</h2><p>18 hand-made test cases, the kernel trace test, and four tamper drills: a forged verdict, a deleted finding, an edited thread table and a cut-off record. Every one must be caught.</p><div class="cmd"><code>make test</code><button type="button" class="copy" data-copy="make test">Copy</button></div>
 <pre class="out">18/18 fixtures pass
 trace mode (tests/fixtures/trace-mini.txt): C==Py yes, latent cycle yes, wait timing yes  PASS

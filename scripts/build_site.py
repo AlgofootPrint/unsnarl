@@ -37,6 +37,7 @@ RUNS = [
     ("mixed", "Deadlock among system threads", "The deadlock scenario planted among all system processes."),
     ("flash.sampled", "Microsecond cycle · sampled", "The latent cycle with no work anywhere, watched by the 20 ms sampler."),
     ("flash.trace", "Microsecond cycle · kernel trace", "The same run, rebuilt from a 5 s tracelogger capture of every kernel event."),
+    ("flash.live", "Microsecond cycle · live kernel trace", "The flash scenario traced live: one-second tracelogger windows streamed to the host and judged as they arrived."),
     ("latent.trace", "Latent cycle · kernel trace", "The ordinary latent scenario through the kernel trace, for comparison."),
 ]
 ORDER = ["DEADLOCK", "INVERSION", "RISK", "INCOMPLETE", "OK"]
@@ -167,6 +168,8 @@ def tile_text(arch, run, s):
         return "%sarned at %.1f&nbsp;s, locked up at %.1f&nbsp;s." % (lead, f["LATENT_CYCLE"], f["DEADLOCK"])
     if run == "inversion" and "NO_INHERIT" in k:
         return "Missing priority inheritance flagged in %s of %s snapshots." % (format(k["NO_INHERIT"], ","), format(n, ","))
+    if run == "flash.live" and "LATENT_CYCLE" in f:
+        return "Found %.2f&nbsp;s into a live trace, while it was still running." % f["LATENT_CYCLE"]
     if run == "flash.trace" and "LATENT_CYCLE" in f:
         return "Found %.2f&nbsp;s into a 5&nbsp;s kernel trace. Sampling saw nothing." % f["LATENT_CYCLE"]
     if run == "lostreply" and "LOST_REPLY" in f:
@@ -198,12 +201,13 @@ PLAIN = {  # run -> (plain title, technical name)
     "mixed": ("The deadlock, hidden in a whole system", "Deadlock among system threads"),
     "flash.sampled": ("A microsecond loop, checked every 20 ms", "Sampled"),
     "flash.trace": ("The same loop, read from the kernel trace", "Kernel trace"),
+    "flash.live": ("The same loop, traced live", "Live kernel trace"),
     "latent.trace": ("The ordinary loop, read from the kernel trace", "Kernel trace"),
 }
 GROUPS = [("Problems Unsnarl catches", "Each lab scenario plants one kind of bug on purpose.", ["deadlock", "latent", "inversion", "lostreply", "mutex"]),
           ("Real systems", "Every process on the target, not just the lab.", ["system", "mixed"]),
           ("Healthy, for contrast", "Runs that should come back clean, and do.", ["healthy", "inherit"]),
-          ("Kernel trace", "The same scenario watched by sampling and by the kernel trace.", ["flash.sampled", "flash.trace", "latent.trace"])]
+          ("Kernel trace", "The same scenario watched by sampling and by the kernel trace.", ["flash.sampled", "flash.trace", "flash.live", "latent.trace"])]
 TILES = [("x86_64", "deadlock"), ("x86_64", "inversion"), ("x86_64", "flash.trace"),
          ("x86_64", "lostreply"), ("x86_64", "mixed"), ("aarch64le", "deadlock")]
 DEMOS = [("x86_64/deadlock.html", "Deadlock", "Send-cycle deadlock · x86_64"),
@@ -219,7 +223,7 @@ def vbar(s):
 
 
 def verdict_word(run, s):
-    return "Latent cycle" if run.endswith(".trace") and "LATENT_CYCLE" in s["first"] else WORD[s["worst"]]
+    return "Latent cycle" if run.endswith((".trace", ".live")) and "LATENT_CYCLE" in s["first"] else WORD[s["worst"]]
 
 
 def live_frame(demos, pins=False, label="Recording to show", tall=False):
@@ -296,7 +300,7 @@ def overview_html(cells, proof):
         head = PLAIN[run][0] if arch == "x86_64" else "The same deadlock, on Arm"
         tiles.append('<a class="tile" href="%s/%s.html"><span class="v %s"><i></i>%s</span><b>%s</b><p>%s</p>'
                      '<span class="tbar" aria-hidden="true">%s</span></a>' % (
-                         arch, run, "warn" if run.endswith(".trace") else TONE[s["worst"]], verdict_word(run, s), head,
+                         arch, run, "warn" if run.endswith((".trace", ".live")) else TONE[s["worst"]], verdict_word(run, s), head,
                          tile_text(arch, run, s), vbar(s)))
     return page_head("See every wait on your QNX system.",
                      "Unsnarl shows which programs are waiting for which, and points at deadlocks, priority inversions and lost replies. "
@@ -335,17 +339,60 @@ def trace_body(t, cells):
 <li><b>Judge twice</b><span>Two separate programs, one in C and one in Python, judge every snapshot. They must agree.</span></li>
 </ol>
 <div class="cmd"><code>python3 host/unsnarl.py trace flash.kev -p knot- -i 20</code><button type="button" class="copy" data-copy="python3 host/unsnarl.py trace flash.kev -p knot- -i 20">Copy</button></div>
-<p class="note"><b>What the trace cannot tell you:</b> it has no thread priorities and no lock owners. So the trace judges message passing only, and priority inversions and lock deadlocks stay with the 20&nbsp;ms checks.</p></section>""" % (
+<p class="note"><b>What the trace cannot tell you:</b> it has no thread priorities and no lock owners. So the trace judges message passing only, and priority inversions and lock deadlocks stay with the 20&nbsp;ms checks.</p></section>
+<section class="block"><h2>Watch it live</h2>
+<p class="sub">The trace does not have to be read afterwards. The target records one-second pieces back to back and streams each one to your computer as soon as it closes, so the dashboard runs about a second behind the system.</p>
+<div class="cmd"><code>%s</code><button type="button" class="copy" data-copy="%s">Copy</button></div>
+<p class="note"><b>Small gaps:</b> QNX&rsquo;s trace file can only be read once it is complete, and restarting the recorder takes time. On the test target about 92&nbsp;percent of the time was traced, with gaps of 70 to 220&nbsp;ms between pieces. Unsnarl reports every gap, and it forgets the thread states across a gap rather than guess them.</p>
+%s</section>""" % (
         format(smp["counts"].get("OK", 0), ","), format(smp["n"], ","),
         live_frame([("x86_64/flash.sampled.html", "", "Sampled every 20 ms · 1,000 snapshots")]),
         t["t_cyc"] if t["t_cyc"] is not None else -1,
         live_frame([("x86_64/flash.trace.html", "", "Kernel trace · C and Python agree %d/%d" % (trc["verified"], trc["total"]))]),
-        t["rows"]) + FRAME_JS
+        t["rows"], LIVE_CMD, html.escape(LIVE_CMD, quote=True),
+        live_frame([("x86_64/flash.live.html", "", "Live kernel trace · %s snapshots, judged as they arrived" % format(cells[("x86_64", "flash.live")]["n"], ","))])
+        if ("x86_64", "flash.live") in cells else "") + FRAME_JS
+
+
+LIVE_CMD = ("ssh root@TARGET sh /tmp/unsnarl/trace-live.sh 1 | python3 host/unsnarl.py tracelive -p knot- "
+            "| python3 host/unsnarl.py live")
+
+
+def use_body():
+    def cmd(c):
+        return '<div class="cmd"><code>%s</code><button type="button" class="copy" data-copy="%s">Copy</button></div>' % (
+            html.escape(c), html.escape(c, quote=True))
+    return page_head("Use it on your own QNX system.",
+                     "Everything on this site came from these commands. You need the QNX SDP&nbsp;8.0 on your computer "
+                     "and root on a QNX&nbsp;8.0 target, real or virtual. Replace TARGET with its address.") + """
+<ol class="checks">
+<li><span class="n">1</span><div><h2>Build and copy</h2><p>Builds the analyser for the target and copies it, the failure lab and the scripts to <code>/tmp/unsnarl</code>. For Arm, add <code>ARCH=aarch64le</code>.</p>%s</div></li>
+<li><span class="n">2</span><div><h2>Look once</h2><p>On the target, as root. Prints every thread that is waiting, who it waits for, and the verdict.</p>%s</div></li>
+<li><span class="n">3</span><div><h2>Watch live</h2><p>The target checks every 100&nbsp;ms and streams to your computer. Open <code>http://127.0.0.1:8765</code> for the dashboard on this site, live. A copy is kept in <code>run.ndjson</code>. Leave out <code>-p</code> to watch every process.</p>%s</div></li>
+<li><span class="n">4</span><div><h2>Find the line of code</h2><p>Each blocked thread&rsquo;s return address is recorded. With the program&rsquo;s debug build, this turns it into a function and a line, and the report shows them.</p>%s
+<pre class="out">  knot-logger    +0x3850  server() knotlab.c:161  &lt;-  call() knotlab.c:134
+  knot-planner   +0x3711  server() knotlab.c:158  &lt;-  call() knotlab.c:134</pre></div></li>
+<li><span class="n">5</span><div><h2>Fail a test run</h2><p>Exit code 0 when clean, 1 when a warning or worse appeared, 2 when the record does not check out. <code>--stop</code> ends a live run at the first failure; <code>--junit</code> writes a report CI tools read.</p>%s
+<pre class="out">  FAIL  DEADLOCK        critical first at 7.64 s (snapshot 383): 3 threads wait on each other in a cycle; none can ever run
+                                 knot-logger/t1 -&gt; knot-logger/t2 -&gt; knot-planner/t1
+result: FAIL (fail on warning and above)</pre></div></li>
+<li><span class="n">6</span><div><h2>Catch the fast loops</h2><p>Needs the instrumented kernel, which the quick-start image uses. See <a href="trace.html">Kernel trace</a>.</p>%s</div></li>
+</ol>
+<section class="block"><h2>Your own programs</h2>
+<ul class="limits"><li><b>Ranks.</b> Write one line per program, <code>name rank</code>, with servers above their clients. Pass it with <code>-r</code> and Unsnarl warns about any send that goes the wrong way, before it deadlocks.</li>
+<li><b>Debug builds.</b> Line numbers need the program built with <code>-g</code>. The copy on the target can be stripped; point <code>sites</code> at the unstripped one.</li>
+<li><b>Root.</b> Reading other programs&rsquo; threads needs root, like <code>pidin</code>.</li></ul></section>""" % (
+        cmd("source ~/qnx800/qnxsdp-env.sh && make qnx && make deploy TARGET=root@TARGET"),
+        cmd("ssh root@TARGET /tmp/unsnarl/unsnarl snap"),
+        cmd("ssh root@TARGET /tmp/unsnarl/unsnarl watch -j -i 100 -p knot- -r /tmp/unsnarl/ranks.conf | tee run.ndjson | python3 host/unsnarl.py live"),
+        cmd("python3 host/unsnarl.py sites run.ndjson --bin build/qnx-x86_64 -o run.sites.json && python3 host/unsnarl.py report run.ndjson --sites run.sites.json -o run.html"),
+        cmd("ssh root@TARGET /tmp/unsnarl/unsnarl watch -j -i 20 -p knot- -n 1500 | python3 host/unsnarl.py check - --stop --junit unsnarl.xml"),
+        cmd(LIVE_CMD)) + FRAME_JS
 
 
 def runs_body(cells, proof):
     out = [page_head("Every recording, in one place.",
-                     "Twenty real runs on QNX&nbsp;8.0, on an Intel (x86_64) target and an Arm (aarch64le) target. "
+                     ("%d real runs on QNX&nbsp;8.0," % len(cells)) + " on an Intel (x86_64) target and an Arm (aarch64le) target. "
                      "Pick one to replay it snapshot by snapshot.")]
     for gname, gdesc, runs in GROUPS:
         cards = []
@@ -359,7 +406,7 @@ def runs_body(cells, proof):
                 if not s:
                     rows.append('<li class="na"><span class="arch">%s</span><span>Not recorded on this target</span></li>' % a)
                     continue
-                tone = "warn" if run.endswith(".trace") else TONE[s["worst"]]
+                tone = "warn" if run.endswith((".trace", ".live")) else TONE[s["worst"]]
                 rows.append('<li><a href="%s/%s.html"><span class="arch">%s</span><span class="v %s"><i></i>%s</span>'
                             '<span class="tbar" aria-hidden="true">%s</span><span class="go">Replay &rarr;</span></a>'
                             '<p>%s</p></li>' % (a, run, a, tone, verdict_word(run, s), vbar(s), tile_text(a, run, s)))
@@ -403,7 +450,7 @@ tamper drill                 caught
         cmd("make test")) + FRAME_JS
 
 
-TABS = [("index.html", "Overview"), ("trace.html", "Kernel trace"), ("runs.html", "Runs"), ("check.html", "How to check")]
+TABS = [("index.html", "Overview"), ("trace.html", "Kernel trace"), ("runs.html", "Runs"), ("use.html", "Use it"), ("check.html", "How to check")]
 
 
 def site_nav(current, prefix=""):
@@ -437,6 +484,7 @@ def write_pages(cells, total_v, total_n):
         "index.html": ("Unsnarl for QNX 8.0", overview_html(cells, proof_line(total_v, total_n, len(cells)))),
         "trace.html": ("Kernel trace · Unsnarl", trace_body(t, cells)),
         "runs.html": ("Runs · Unsnarl", runs_body(cells, proof_line(total_v, total_n, len(cells)))),
+        "use.html": ("Use it · Unsnarl", use_body()),
         "check.html": ("How to check · Unsnarl", check_body(total_v, total_n, len(cells))),
     }
     for f, (title, body) in pages.items():

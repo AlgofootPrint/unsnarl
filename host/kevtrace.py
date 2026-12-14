@@ -82,74 +82,102 @@ def parse(lines):
     return cps, events, names
 
 
-def replay(lines, prefix=None):
-    """Yield (ts_ns, threads) at every instant a SEND/REPLY wait starts or ends,
-    plus the per-wait intervals [(pid, tid, server_pid, state, start_ns, end_ns)]."""
-    cps, events, names = parse(lines)
-    t0 = events[0][0] if events else 0
-    th = {}                 # (pid, tid) -> [state, on_pid]
-    last_snd = {}           # cpu -> server pid of the most recent SND_MESSAGE on that CPU
-    open_wait = {}          # (pid, tid) -> (state, server, start_ns)
-    waits, frames = [], []
+class Rebuilder:
+    """The trace state machine: feed it time-ordered events, get thread tables back.
 
-    def keep(pid):
-        return prefix is None or names.get(pid, "").startswith(prefix)
+    One instance can be fed several trace windows in a row (live mode). Between
+    windows, call gap(): thread states are forgotten, because a wait that started
+    or ended in the gap was not seen, and a stale state could invent a cycle.
+    Process names and the time origin carry over."""
 
-    def table(ts):
+    def __init__(self, prefix=None):
+        self.prefix, self.names, self.t0, self.cps = prefix, {}, None, None
+        self.waits = []
+        self.end_ns = 0
+        self.gap()
+
+    def gap(self):
+        self.th = {}            # (pid, tid) -> [state, on_pid]
+        self.last_snd = {}      # cpu -> server pid of the most recent SND_MESSAGE on that CPU
+        for key, (st, srv, s0) in getattr(self, "open_wait", {}).items():
+            self.waits.append((key[0], key[1], srv, st, s0, None))
+        self.open_wait = {}     # (pid, tid) -> (state, server, start_ns)
+
+    def keep(self, pid):
+        return self.prefix is None or self.names.get(pid, "").startswith(self.prefix)
+
+    def table(self):
         rows = []
-        for (pid, tid), (st, on) in sorted(th.items()):
-            if not keep(pid):
+        for (pid, tid), (st, on) in sorted(self.th.items()):
+            if not self.keep(pid):
                 continue
-            nm = names.get(pid, "pid-%d" % pid)
+            nm = self.names.get(pid, "pid-%d" % pid)
             rows.append({"pid": pid, "tid": tid, "name": nm, "prio": 0, "rprio": 0, "state": st,
                          "on_pid": on if st in ("SEND", "REPLY") else 0, "on_tid": 0, "on_chid": 0})
         return rows
 
-    pending_ts = None
-    for t, _, cpu, cls, ev, kv in events:
-        ts = (t - t0) * 1000000000 // cps
-        if pending_ts is not None and ts != pending_ts:
-            frames.append((pending_ts, table(pending_ts)))
-            pending_ts = None
-        if cls == "COMM" and ev == "SND_MESSAGE":
-            last_snd[cpu] = int(kv.get("pid", "0"))
-            continue
-        if cls != "THREAD" or "pid" not in kv or "tid" not in kv:
-            continue
-        key = (int(kv["pid"]), int(kv["tid"]))
-        if ev in GONE:
-            st = None
-        elif ev in STATE:
-            st = STATE[ev]
-        elif ev == "THCREATE":
-            th.setdefault(key, ["READY", 0])
-            continue
-        else:
-            continue
-        before = th.get(key, [None, 0])
-        on = last_snd.get(cpu, 0) if st in ("SEND", "REPLY") else 0
-        if st in ("SEND", "REPLY") and before[0] in ("SEND", "REPLY"):
-            on = before[1] or on          # SEND -> REPLY keeps the same server
-        was_wait = before[0] in ("SEND", "REPLY")
-        is_wait = st in ("SEND", "REPLY")
-        if st is None:
-            th.pop(key, None)
-        else:
-            th[key] = [st, on]
-        if was_wait and (not is_wait or before[1] != on):
-            s0 = open_wait.pop(key, None)
-            if s0:
-                waits.append((key[0], key[1], s0[1], s0[0], s0[2], ts))
-        if is_wait and (not was_wait or before[1] != on):
-            open_wait[key] = (st, on, ts)
-        if (was_wait or is_wait) and keep(key[0]):
-            pending_ts = ts
-    if pending_ts is not None:
-        frames.append((pending_ts, table(pending_ts)))
-    end_ns = (events[-1][0] - t0) * 1000000000 // cps if events else 0
-    for key, (st, srv, s) in open_wait.items():
-        waits.append((key[0], key[1], srv, st, s, None))
-    return frames, waits, names, end_ns
+    def feed(self, cps, events, names):
+        """events: sorted (t, seq, cpu, cls, ev, kv). Returns [(ts_ns, threads)]."""
+        self.names.update(names)
+        if self.cps is None:
+            self.cps = cps
+        if self.t0 is None and events:
+            self.t0 = events[0][0]
+        th, last_snd, open_wait, waits, frames = self.th, self.last_snd, self.open_wait, self.waits, []
+        pending_ts = None
+        for t, _, cpu, cls, ev, kv in events:
+            ts = (t - self.t0) * 1000000000 // self.cps
+            if pending_ts is not None and ts != pending_ts:
+                frames.append((pending_ts, self.table()))
+                pending_ts = None
+            if cls == "COMM" and ev == "SND_MESSAGE":
+                last_snd[cpu] = int(kv.get("pid", "0"))
+                continue
+            if cls != "THREAD" or "pid" not in kv or "tid" not in kv:
+                continue
+            key = (int(kv["pid"]), int(kv["tid"]))
+            if ev in GONE:
+                st = None
+            elif ev in STATE:
+                st = STATE[ev]
+            elif ev == "THCREATE":
+                th.setdefault(key, ["READY", 0])
+                continue
+            else:
+                continue
+            before = th.get(key, [None, 0])
+            on = last_snd.get(cpu, 0) if st in ("SEND", "REPLY") else 0
+            if st in ("SEND", "REPLY") and before[0] in ("SEND", "REPLY"):
+                on = before[1] or on          # SEND -> REPLY keeps the same server
+            was_wait = before[0] in ("SEND", "REPLY")
+            is_wait = st in ("SEND", "REPLY")
+            if st is None:
+                th.pop(key, None)
+            else:
+                th[key] = [st, on]
+            if was_wait and (not is_wait or before[1] != on):
+                s0 = open_wait.pop(key, None)
+                if s0:
+                    waits.append((key[0], key[1], s0[1], s0[0], s0[2], ts))
+            if is_wait and (not was_wait or before[1] != on):
+                open_wait[key] = (st, on, ts)
+            if (was_wait or is_wait) and self.keep(key[0]):
+                pending_ts = ts
+        if pending_ts is not None:
+            frames.append((pending_ts, self.table()))
+        if events:
+            self.end_ns = (events[-1][0] - self.t0) * 1000000000 // self.cps
+        return frames
+
+
+def replay(lines, prefix=None):
+    """Yield (ts_ns, threads) at every instant a SEND/REPLY wait starts or ends,
+    plus the per-wait intervals [(pid, tid, server_pid, state, start_ns, end_ns)]."""
+    cps, events, names = parse(lines)
+    rb = Rebuilder(prefix)
+    frames = rb.feed(cps, events, names)
+    rb.gap()                                  # closes the waits still open at the end
+    return frames, rb.waits, rb.names, rb.end_ns
 
 
 def write_snap(frames, path, label):

@@ -155,7 +155,7 @@ static int cmd_replay(int argc, char **argv)
         else if (!strcmp(argv[i], "-l") && i + 1 < argc) lb = atol(argv[++i]);
         else if (!strcmp(argv[i], "-c") && i + 1 < argc) sb = atol(argv[++i]);
         else if (!strcmp(argv[i], "-t")) text = 1;
-        else if (argv[i][0] != '-') file = argv[i];
+        else if (argv[i][0] != '-' || !argv[i][1]) file = argv[i];   /* - is stdin */
         else { usage(); return 2; }
     }
     if (!file) { usage(); return 2; }
@@ -170,6 +170,7 @@ static int cmd_replay(int argc, char **argv)
         us_analyse(&g_snap, &g_hist, &g_rep);
         if (text) { publish_text(); fwrite(g_text, 1, g_text_len, stdout); }
         else us_write_json(stdout, &g_snap, &g_rep, &g_hist);
+        if (fp == stdin) fflush(stdout);   /* streaming (live trace mode): one record at a time */
         int v = !strcmp(g_rep.verdict, "DEADLOCK") || !strcmp(g_rep.verdict, "INVERSION") ? 3
               : !strcmp(g_rep.verdict, "RISK") || !strcmp(g_rep.verdict, "INCOMPLETE") ? 1 : 0;
         if (v > worst) worst = v;

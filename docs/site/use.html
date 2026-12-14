@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Use it · Unsnarl</title>
+<link rel="icon" href="mark.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F5F6F8;--surface:#fff;--sunk:#EEF0F3;--ink:#0E1524;--ink-2:#3B4658;--ink-3:#5E6979;--rule:#E1E4E9;--rule-2:#CDD2DA;
+--accent:#0070A8;--accent-bg:#E8F2F8;--crit:#C21F33;--warn:#965800;--warn-bg:#FBF1E1;--ok:#08734F;
+--sans:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;--ease:cubic-bezier(.2,0,0,1)}
+*{box-sizing:border-box}html{color-scheme:light}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+::selection{background:var(--accent-bg)}
+a{color:var(--accent);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 32px}
+.num{font-variant-numeric:tabular-nums}
+header{background:var(--surface);border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:20}
+header .wrap{display:flex;align-items:center;gap:12px;height:56px}
+.brand{display:flex;align-items:center;gap:10px;font:600 17px/1 var(--sans);letter-spacing:-.01em;text-decoration:none;color:var(--ink)}
+.brand svg{width:36px;height:18px;color:var(--accent)}.brand small{font:400 13px/1 var(--sans);color:var(--ink-3)}
+header nav{margin-left:auto;display:flex;gap:4px}
+header nav a{font:500 14px/1 var(--sans);color:var(--ink-2);text-decoration:none;padding:9px 12px;border-radius:8px;transition:background-color 150ms var(--ease)}
+@media (hover:hover){header nav a:hover{background:var(--sunk);color:var(--ink)}}
+header nav a[aria-current=page]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent);border-radius:0;background:none}
+header nav{align-self:stretch;align-items:stretch}header nav a{display:flex;align-items:center}
+.page-h{padding:56px 0 28px}.page-h .lede{margin-bottom:0}.page-h .proof{margin-top:24px}
+.block{margin:0 0 56px}.block .sub{color:var(--ink-2);margin:0 0 4px}.block .vs{margin-top:20px}
+.start{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.start a{display:flex;flex-direction:column;gap:4px;padding:18px 20px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;text-decoration:none;color:var(--ink);transition:border-color 150ms var(--ease)}
+@media (hover:hover){.start a:hover{border-color:var(--ink-3)}}
+.start b{font:600 16px/1.3 var(--sans)}.start span{font-size:14px;color:var(--ink-2)}
+.more{margin:16px 0 0;font-weight:500}
+.steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:0 0 72px}
+.steps>div{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:24px}
+.steps h2{font:600 16px/1.3 var(--sans);margin:0 0 8px}.steps p{margin:0;color:var(--ink-2);font-size:15px;text-wrap:pretty}
+.flow{list-style:none;counter-reset:f;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.flow li{counter-increment:f;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:6px}
+.flow b{font:600 15px/1.3 var(--sans)}.flow b::before{content:counter(f) ". ";color:var(--ink-3);font-weight:500}
+.flow span{font-size:14px;color:var(--ink-2)}
+.note{color:var(--ink-2);font-size:15px;max-width:60ch;text-wrap:pretty;margin:16px 0 0}
+pre{margin:14px 0 0;padding:12px 14px;background:var(--sunk);border-radius:8px;overflow-x:auto}pre code{background:none;padding:0}
+.hero{padding:72px 0 40px}
+h1{font:600 clamp(32px,4.4vw,48px)/1.1 var(--sans);letter-spacing:-.025em;margin:0 0 16px;max-width:22ch;text-wrap:balance}
+.lede{max-width:62ch;color:var(--ink-2);font-size:18px;margin:0;text-wrap:pretty}
+.proof{display:flex;flex-wrap:wrap;gap:8px 28px;margin:28px 0 0;padding:16px 0 0;border-top:1px solid var(--rule);font-size:15px;color:var(--ink-2)}
+.proof b{font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
+.proof .okt b{color:var(--ok)}
+h2{font:600 clamp(24px,2.6vw,30px)/1.2 var(--sans);letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+section{scroll-margin-top:72px}
+.trace{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:32px 40px;margin:0 0 72px}
+.trace .lede{font-size:16px}
+.vs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:28px 0 24px}
+.vcard{display:flex;flex-direction:column;gap:4px;border:1px solid var(--rule-2);border-radius:10px;padding:20px 22px;text-decoration:none;color:var(--ink);transition:border-color 150ms var(--ease)}
+.vcard.hit{border-color:#E4BF84;background:var(--warn-bg)}
+@media (hover:hover){.vcard:hover{border-color:var(--ink-3)}.vcard.hit:hover{border-color:var(--warn)}}
+.vcard .how{font:500 14px/1.3 var(--sans);color:var(--ink-3)}
+.vcard b{font:600 32px/1.15 var(--sans);letter-spacing:-.02em;margin:2px 0 4px}
+.vcard .said{font-size:15px;color:var(--ink-2)}
+.vcard .go{margin-top:12px;font:500 14px var(--sans);color:var(--accent)}
+.okt{color:var(--ok)}.warnt{color:var(--warn)}.critt{color:var(--crit)}
+.why{max-width:70ch;color:var(--ink-2);font-size:15px;margin:0 0 8px}
+.tbl{overflow-x:auto}
+table.edges{width:100%;border-collapse:collapse;font-size:14px;margin:4px 0 0}
+table.edges th{font:500 13px/1.3 var(--sans);color:var(--ink-3);text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid var(--rule-2);white-space:nowrap}
+table.edges td{font:400 14px/1.4 var(--mono);padding:10px 16px 10px 0;border-bottom:1px solid var(--rule);white-space:nowrap;color:var(--ink-2)}
+table.edges .r{text-align:right}
+table.edges tr.cyc td{color:var(--ink);font-weight:500}
+.tagc{font:500 12px/1 var(--sans);color:var(--warn);background:var(--warn-bg);padding:3px 7px;border-radius:5px;margin-left:8px;vertical-align:1px}
+.runs-h p{color:var(--ink-2);max-width:62ch;margin:0 0 20px}
+table.runs{width:100%;border-collapse:collapse;margin:0 0 64px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+table.runs thead th{text-align:left;font-weight:400;padding:16px 20px;vertical-align:bottom;border-bottom:1px solid var(--rule-2);background:var(--surface)}
+table.runs th b{display:block;font:600 15px/1.3 var(--sans)}table.runs th span{display:block;font:400 13px/1.45 var(--sans);color:var(--ink-3);margin-top:2px}
+table.runs tbody th{width:30%;padding:18px 20px;text-align:left;vertical-align:top;border-top:1px solid var(--rule)}
+table.runs tbody th b{font-size:15px}
+table.runs td{border-top:1px solid var(--rule);border-left:1px solid var(--rule);padding:0;vertical-align:top;width:35%}
+table.runs td.na{color:var(--ink-3);font-size:14px;padding:18px 20px}
+a.run{display:flex;flex-direction:column;gap:8px;padding:18px 20px;text-decoration:none;color:var(--ink);height:100%;transition:background-color 150ms var(--ease)}
+@media (hover:hover){a.run:hover{background:#F7F9FB}}
+a.run:focus-visible{outline-offset:-2px;border-radius:0}
+.v{font:600 16px/1.2 var(--sans)}.v.crit{color:var(--crit)}.v.warn{color:var(--warn)}.v.ok{color:var(--ok)}
+.bar{display:flex;gap:2px;height:6px}.bar i{border-radius:2px;min-width:3px}
+.bar i.crit{background:var(--crit)}.bar i.warn{background:#E9B663}.bar i.ok{background:#BFE3D3}
+.first{font-size:14px;color:var(--ink-2)}
+.meta{font-size:13px;color:var(--ink-3)}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin:0 0 72px;padding-top:28px;border-top:1px solid var(--rule)}
+.notes h3{font:600 15px/1.3 var(--sans);margin:0 0 6px}
+.notes p{margin:0;font-size:15px;color:var(--ink-2);text-wrap:pretty}
+code{font:400 .875em var(--mono);background:var(--sunk);padding:1px 5px;border-radius:4px;color:var(--ink)}
+footer{border-top:1px solid var(--rule);padding:24px 0 48px;color:var(--ink-3);font-size:13px}
+.demo-h{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end;padding:48px 0 28px}
+.demo-h h1{margin:0 0 12px}.demo-h .lede{margin:0}
+.btns{display:flex;gap:10px}
+.btn{display:inline-flex;align-items:center;height:44px;padding:0 18px;border-radius:8px;font:600 15px var(--sans);text-decoration:none;white-space:nowrap;transition:background-color 150ms var(--ease),border-color 150ms var(--ease)}
+.btn.p{background:var(--ink);color:#fff}.btn.s{color:var(--ink);border:1px solid var(--rule-2);background:var(--surface)}
+@media (hover:hover){.btn.p:hover{background:#26324A}.btn.s:hover{border-color:var(--ink-3)}}
+.frame{background:var(--surface);border:1px solid var(--rule);border-radius:14px;box-shadow:0 1px 2px rgba(14,21,36,.06),0 24px 48px -28px rgba(14,21,36,.28);overflow:hidden}
+.fbar{display:flex;align-items:center;gap:12px;padding:8px 10px 8px 8px;border-bottom:1px solid var(--rule)}
+.ftabs{display:flex;gap:2px}
+.ftabs [role=tab]{appearance:none;border:0;background:none;font:500 14px var(--sans);color:var(--ink-3);padding:8px 12px;border-radius:7px;cursor:pointer;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+@media (hover:hover){.ftabs [role=tab]:hover{background:var(--sunk);color:var(--ink)}}
+.ftabs [role=tab][aria-selected=true]{background:var(--sunk);color:var(--ink)}
+.fcap{margin-left:auto;font:400 13px var(--sans);color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.replay{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--rule-2);border-radius:7px;background:var(--surface);font:500 13px var(--sans);color:var(--ink);cursor:pointer}
+.replay svg{width:14px;height:14px}
+@media (hover:hover){.replay:hover{border-color:var(--ink-3)}}
+.vp{position:relative;isolation:isolate;height:640px;overflow:hidden;background:var(--bg)}
+.vp iframe{position:absolute;top:0;left:0;width:1440px;border:0;transform-origin:0 0}
+.frame.scrolled .pin{opacity:0}
+.pin{position:absolute;z-index:2;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font:600 12.5px var(--sans);box-shadow:0 0 0 3px #fff;pointer-events:none;transition:opacity 150ms var(--ease)}
+.notes{list-style:none;margin:0;padding:24px 0 8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.notes b{display:flex;gap:10px;align-items:center;font:600 16px var(--sans);margin-bottom:4px}
+.notes b span{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:12.5px;flex:none}
+.notes p{margin:0 0 0 34px;color:var(--ink-2);font-size:15px;text-wrap:pretty}
+.block{margin-top:56px}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:20px}
+.tile{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:18px 20px 16px;text-decoration:none;color:var(--ink);transition:border-color 150ms var(--ease)}
+@media (hover:hover){.tile:hover{border-color:var(--ink-3)}}
+.tile .v{display:flex;align-items:center;gap:8px;font:600 13.5px var(--sans)}.tile .v i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.tile b{font:600 17px/1.3 var(--sans)}.tile p{margin:0;color:var(--ink-2);font-size:14.5px;flex:1}
+.tbar{display:flex;gap:1px;height:4px;margin-top:8px;border-radius:2px;overflow:hidden}.tbar i.crit{background:var(--crit)}.tbar i.warn{background:#E9B663}.tbar i.ok{background:#BFE3D3}
+.proofline{margin:48px 0 0;padding:20px 0 0;border-top:1px solid var(--rule);color:var(--ink-2);font-size:15px}.proofline b{color:var(--ink);font-weight:600}
+@media (max-width:900px){.demo-h{grid-template-columns:minmax(0,1fr)}.notes,.tiles{grid-template-columns:minmax(0,1fr)}.vp{height:440px}.fcap{display:none}}
+@media (max-width:560px){.vp{height:560px}.pin{display:none}.notes p{margin-left:0}.ftabs{overflow-x:auto}.ftabs [role=tab]{padding:8px 10px;white-space:nowrap}}
+.fopen{font:500 13px var(--sans);color:var(--ink-2);text-decoration:none;padding:0 8px}
+@media (hover:hover){.fopen:hover{color:var(--ink);text-decoration:underline}}
+.fbar .fcap:first-child{margin-left:6px;margin-right:auto}
+.frame .fcap{margin-left:auto}
+.block>.sub{max-width:62ch;text-wrap:pretty}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:16px}
+.pair .ph{margin:0 0 12px}.pair .ph b{display:block;font:600 22px/1.25 var(--sans);letter-spacing:-.01em;margin:6px 0 2px}.pair .ph p{margin:0;color:var(--ink-2);font-size:15px}
+.pair .vp{height:620px}
+.v{display:inline-flex;align-items:center;gap:8px;font:600 13.5px var(--sans)}.v i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.v.ok{color:var(--ok)}.v.warn{color:var(--warn)}.v.crit{color:var(--crit)}
+.cmd{display:flex;align-items:center;gap:12px;margin:14px 0 0;padding:10px 10px 10px 16px;background:#0E1524;border-radius:10px;max-width:860px}
+.cmd code{flex:1;min-width:0;background:none;color:#E7ECF3;font-size:14px;overflow-x:auto;white-space:nowrap;padding:0}
+.copy{flex:none;height:30px;padding:0 12px;border:1px solid #3A465C;border-radius:6px;background:none;color:#E7ECF3;font:500 13px var(--sans);cursor:pointer}
+@media (hover:hover){.copy:hover{background:#26324A}}
+.out{margin:10px 0 0;padding:12px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;font:400 13px/1.6 var(--mono);color:var(--ink-2);overflow-x:auto;max-width:860px}
+.checks{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:20px}
+.checks>li{display:flex;gap:18px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:24px}
+.checks .n{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;font:600 14px var(--sans)}
+.checks>li>div{min-width:0;flex:1}.checks h2{font:600 19px/1.3 var(--sans);margin:2px 0 6px}.checks p{margin:0;color:var(--ink-2);max-width:60ch;text-wrap:pretty}
+.limits{margin:12px 0 0;padding:0 0 0 20px;color:var(--ink-2);max-width:60ch}.limits li{padding:4px 0}.limits b{color:var(--ink)}
+.rcs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
+.rc{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:20px 20px 8px}
+.rc>b{display:block;font:600 18px/1.3 var(--sans)}.rc .tech{display:block;font-size:13.5px;color:var(--ink-3);margin:2px 0 12px}
+.rc ul{list-style:none;margin:0;padding:0}.rc li{border-top:1px solid var(--rule);padding:12px 0}
+.rc li a{display:grid;grid-template-columns:84px auto minmax(40px,1fr) auto;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
+.rc li a .tbar{margin:0}
+.rc .arch{font:500 13px var(--mono);color:var(--ink-3)}.rc .go{font:500 13.5px var(--sans);color:var(--accent)}
+@media (hover:hover){.rc li a:hover .go{text-decoration:underline}}
+.rc li p{margin:6px 0 0 96px;font-size:14px;color:var(--ink-2)}
+.rc li.na{display:flex;gap:12px;color:var(--ink-3);font-size:14px}.rc li.na .arch{width:84px}
+@media (max-width:900px){.pair,.rcs{grid-template-columns:minmax(0,1fr)}.pair .vp{height:560px}}
+@media (max-width:560px){.rc li a{grid-template-columns:auto 1fr auto}.rc li a .tbar{display:none}.rc li p{margin-left:0}.checks>li{padding:18px;gap:12px}}
+@media (max-width:1000px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:860px){.flow{grid-template-columns:minmax(0,1fr)}.start,.steps{grid-template-columns:minmax(0,1fr)}.notes{grid-template-columns:minmax(0,1fr);gap:24px}.vs{grid-template-columns:minmax(0,1fr)}.trace{padding:24px 20px}}
+@media (max-width:760px){.wrap{padding:0 16px}.hero{padding:44px 0 28px}header nav a{padding:8px}
+table.runs,table.runs tbody,table.runs tr,table.runs th,table.runs td{display:block;width:auto}
+table.runs thead{display:none}table.runs tbody th{width:auto}.brand small{display:none}header nav a{white-space:nowrap}header nav{overflow-x:auto;scrollbar-width:none}table.runs tbody tr{border-top:1px solid var(--rule-2)}table.runs tbody tr:first-child{border-top:0}
+table.runs tbody th{border-top:0;padding-bottom:6px}table.runs td{border-left:0}
+table.runs td::before{display:block;padding:12px 20px 0;font:500 13px var(--sans);color:var(--ink-3)}
+table.runs td:nth-of-type(1)::before{content:"x86_64"}table.runs td:nth-of-type(2)::before{content:"aarch64le"}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><div class="wrap"><a class="brand" href="index.html"><svg class="mark" viewBox="0 0 64 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Unsnarl"><path d="M2 22 C 14 22, 18 22, 22 16 C 27 8, 38 6, 38 14 C 38 22, 26 22, 28 14 C 30 8, 40 22, 62 22" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="62" cy="22" r="0" /></svg>
+<span>unsnarl</span><small>for QNX 8.0</small></a>
+<nav aria-label="Site"><a href="index.html">Overview</a><a href="trace.html">Kernel trace</a><a href="runs.html">Runs</a><a href="use.html" aria-current="page">Use it</a><a href="check.html">How to check</a></nav></div></header>
+<main class="wrap">
+<section class="demo-h"><div><h1>Use it on your own QNX system.</h1><p class="lede">Everything on this site came from these commands. You need the QNX SDP&nbsp;8.0 on your computer and root on a QNX&nbsp;8.0 target, real or virtual. Replace TARGET with its address.</p></div></section>
+<ol class="checks">
+<li><span class="n">1</span><div><h2>Build and copy</h2><p>Builds the analyser for the target and copies it, the failure lab and the scripts to <code>/tmp/unsnarl</code>. For Arm, add <code>ARCH=aarch64le</code>.</p><div class="cmd"><code>source ~/qnx800/qnxsdp-env.sh &amp;&amp; make qnx &amp;&amp; make deploy TARGET=root@TARGET</code><button type="button" class="copy" data-copy="source ~/qnx800/qnxsdp-env.sh &amp;&amp; make qnx &amp;&amp; make deploy TARGET=root@TARGET">Copy</button></div></div></li>
+<li><span class="n">2</span><div><h2>Look once</h2><p>On the target, as root. Prints every thread that is waiting, who it waits for, and the verdict.</p><div class="cmd"><code>ssh root@TARGET /tmp/unsnarl/unsnarl snap</code><button type="button" class="copy" data-copy="ssh root@TARGET /tmp/unsnarl/unsnarl snap">Copy</button></div></div></li>
+<li><span class="n">3</span><div><h2>Watch live</h2><p>The target checks every 100&nbsp;ms and streams to your computer. Open <code>http://127.0.0.1:8765</code> for the dashboard on this site, live. A copy is kept in <code>run.ndjson</code>. Leave out <code>-p</code> to watch every process.</p><div class="cmd"><code>ssh root@TARGET /tmp/unsnarl/unsnarl watch -j -i 100 -p knot- -r /tmp/unsnarl/ranks.conf | tee run.ndjson | python3 host/unsnarl.py live</code><button type="button" class="copy" data-copy="ssh root@TARGET /tmp/unsnarl/unsnarl watch -j -i 100 -p knot- -r /tmp/unsnarl/ranks.conf | tee run.ndjson | python3 host/unsnarl.py live">Copy</button></div></div></li>
+<li><span class="n">4</span><div><h2>Find the line of code</h2><p>Each blocked thread&rsquo;s return address is recorded. With the program&rsquo;s debug build, this turns it into a function and a line, and the report shows them.</p><div class="cmd"><code>python3 host/unsnarl.py sites run.ndjson --bin build/qnx-x86_64 -o run.sites.json &amp;&amp; python3 host/unsnarl.py report run.ndjson --sites run.sites.json -o run.html</code><button type="button" class="copy" data-copy="python3 host/unsnarl.py sites run.ndjson --bin build/qnx-x86_64 -o run.sites.json &amp;&amp; python3 host/unsnarl.py report run.ndjson --sites run.sites.json -o run.html">Copy</button></div>
+<pre class="out">  knot-logger    +0x3850  server() knotlab.c:161  &lt;-  call() knotlab.c:134
+  knot-planner   +0x3711  server() knotlab.c:158  &lt;-  call() knotlab.c:134</pre></div></li>
+<li><span class="n">5</span><div><h2>Fail a test run</h2><p>Exit code 0 when clean, 1 when a warning or worse appeared, 2 when the record does not check out. <code>--stop</code> ends a live run at the first failure; <code>--junit</code> writes a report CI tools read.</p><div class="cmd"><code>ssh root@TARGET /tmp/unsnarl/unsnarl watch -j -i 20 -p knot- -n 1500 | python3 host/unsnarl.py check - --stop --junit unsnarl.xml</code><button type="button" class="copy" data-copy="ssh root@TARGET /tmp/unsnarl/unsnarl watch -j -i 20 -p knot- -n 1500 | python3 host/unsnarl.py check - --stop --junit unsnarl.xml">Copy</button></div>
+<pre class="out">  FAIL  DEADLOCK        critical first at 7.64 s (snapshot 383): 3 threads wait on each other in a cycle; none can ever run
+                                 knot-logger/t1 -&gt; knot-logger/t2 -&gt; knot-planner/t1
+result: FAIL (fail on warning and above)</pre></div></li>
+<li><span class="n">6</span><div><h2>Catch the fast loops</h2><p>Needs the instrumented kernel, which the quick-start image uses. See <a href="trace.html">Kernel trace</a>.</p><div class="cmd"><code>ssh root@TARGET sh /tmp/unsnarl/trace-live.sh 1 | python3 host/unsnarl.py tracelive -p knot- | python3 host/unsnarl.py live</code><button type="button" class="copy" data-copy="ssh root@TARGET sh /tmp/unsnarl/trace-live.sh 1 | python3 host/unsnarl.py tracelive -p knot- | python3 host/unsnarl.py live">Copy</button></div></div></li>
+</ol>
+<section class="block"><h2>Your own programs</h2>
+<ul class="limits"><li><b>Ranks.</b> Write one line per program, <code>name rank</code>, with servers above their clients. Pass it with <code>-r</code> and Unsnarl warns about any send that goes the wrong way, before it deadlocks.</li>
+<li><b>Debug builds.</b> Line numbers need the program built with <code>-g</code>. The copy on the target can be stripped; point <code>sites</code> at the unstripped one.</li>
+<li><b>Root.</b> Reading other programs&rsquo; threads needs root, like <code>pidin</code>.</li></ul></section><script>
+document.querySelectorAll(".frame").forEach(fw => {
+  const vp = fw.querySelector(".vp"), fr = vp.querySelector("iframe"), cap = fw.querySelector(".fcap"),
+        open = fw.querySelector(".fopen"), tabs = [...fw.querySelectorAll(".ftabs [role=tab]")], hasPins = fw.hasAttribute("data-pins");
+  let src = fr.dataset.src;
+  const width = () => vp.clientWidth < 700 ? vp.clientWidth : 1440;   /* narrow frames get the dashboard's own phone layout */
+  function fit(){
+    const W = width(), k = vp.clientWidth / W;
+    fr.style.width = W + "px"; fr.style.transform = "scale(" + k + ")"; fr.style.height = (vp.clientHeight / k) + "px";
+    pins();
+  }
+  function pins(){
+    if(!hasPins) return;
+    const k = vp.clientWidth / width();
+    let d; try { d = fr.contentDocument; } catch(e){ return; }
+    if(!d) return;
+    [["#vword", 1], [".timeline", 2], [".graph-col", 3]].forEach(([sel, n]) => {
+      const el = d.querySelector(sel), p = fw.querySelector('[data-pin="' + n + '"]');
+      if(!el){ p.hidden = true; return; }
+      const sy = fr.contentWindow.scrollY, r = el.getBoundingClientRect(), y = (r.top + sy) * k + 6;
+      p.style.left = Math.max(4, (r.left) * k - 30) + "px"; p.style.top = y + "px";
+      p.hidden = y > vp.clientHeight - 20;
+    });
+  }
+  function load(s){ src = s; fr.src = s + "?embed&play"; if(open) open.href = s; }
+  /* pins are placed once per load or resize, at fixed spots; scrolling inside the dashboard hides them */
+  fr.addEventListener("load", () => { fit(); setTimeout(pins, 300);
+    try { fr.contentWindow.addEventListener("scroll", () => fw.classList.toggle("scrolled", fr.contentWindow.scrollY > 8)); } catch(e){} });
+  addEventListener("resize", fit);
+  fw.querySelector(".replay").onclick = () => load(src);
+  tabs.forEach((t, i) => {
+    t.onclick = () => { tabs.forEach(x => { x.setAttribute("aria-selected", x === t); x.tabIndex = x === t ? 0 : -1; }); cap.textContent = t.dataset.cap; load(t.dataset.src); };
+    t.onkeydown = e => { const j = e.key === "ArrowRight" ? (i+1) % tabs.length : e.key === "ArrowLeft" ? (i-1+tabs.length) % tabs.length : -1;
+      if(j >= 0){ e.preventDefault(); tabs[j].focus(); tabs[j].click(); } };
+    if(i) t.tabIndex = -1;
+  });
+  fit();
+});
+document.querySelectorAll(".copy").forEach(b => b.onclick = async () => {
+  try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; } catch(e) { b.textContent = "Select and copy"; }
+  setTimeout(() => b.textContent = "Copy", 1600);
+});
+</script>
+</main>
+<footer><div class="wrap">Unsnarl · MIT licence · generated from target evidence by <code>scripts/build_site.py</code></div></footer>
+</body></html>

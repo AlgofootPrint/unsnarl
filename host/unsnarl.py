@@ -21,6 +21,7 @@ import gzip
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -832,6 +833,71 @@ def cmd_sites(a):
     return 0
 
 
+def cmd_tracelive(a):
+    """Rebuild snapshots from a stream of kernel-trace windows (scripts/trace-live.sh) and
+    hand them to the C analyser as they arrive; its NDJSON goes to stdout for `live` or `check -`."""
+    import kevtrace
+    import tempfile
+    tp = shutil.which("traceprinter")
+    if not tp:
+        print("tracelive: traceprinter not found; source the QNX SDP environment first", file=sys.stderr)
+        return 2
+    if not os.path.exists(a.bin):
+        print("tracelive: analyser %s not found; run `make host`" % a.bin, file=sys.stderr)
+        return 2
+    args = [a.bin, "replay", "-", "-l", str(a.l)] + (["-r", a.r] if a.r else [])
+    an = subprocess.Popen(args, stdin=subprocess.PIPE, text=True)
+    rb, src, prev_end, covered, n = kevtrace.Rebuilder(a.p), sys.stdin.buffer, None, 0.0, 0
+    first_t = None
+    tmp = tempfile.mkdtemp(prefix="unsnarl-tl-")
+    try:
+        while True:
+            head = src.readline()
+            if not head:
+                break
+            parts = head.split()
+            if len(parts) != 3 or parts[0] != b"UNSNARL-KEV":
+                print("tracelive: unexpected input %r; is this trace-live.sh output?" % head[:40], file=sys.stderr)
+                return 2
+            data = src.read(int(parts[2]))
+            path = os.path.join(tmp, "w.kev")
+            with open(path, "wb") as fh:
+                fh.write(data)
+            text = subprocess.run([tp, "-f", path], capture_output=True, text=True, errors="replace").stdout
+            cps, events, names = kevtrace.parse(text.splitlines(True))
+            if not events:
+                continue
+            gap = ""
+            if prev_end is not None:
+                rb.gap()
+                gap = ", %d ms untraced before it" % round((events[0][0] - prev_end) * 1000 / cps)
+            first_t = events[0][0] if first_t is None else first_t
+            prev_end = events[-1][0]
+            covered += (events[-1][0] - events[0][0]) / cps
+            frames = rb.feed(cps, events, names)
+            for ts, rows in frames:
+                an.stdin.write("@snap ts_ns=%d source=trace capture_us=0\n" % ts)
+                for r in rows:
+                    an.stdin.write("T pid={pid} tid={tid} name={name} prio={prio} rprio={rprio} state={state} "
+                                   "on_pid={on_pid} on_tid={on_tid} on_chid={on_chid}\n".format(**r))
+            an.stdin.flush()
+            n += 1
+            span = (prev_end - first_t) / cps
+            print("tracelive: window %d, %.2f s, %d events -> %d snapshots%s; traced %.1f%% of %.1f s so far"
+                  % (n, (events[-1][0] - events[0][0]) / cps, len(events), len(frames), gap,
+                     100 * covered / span if span else 100, span), file=sys.stderr, flush=True)
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        try:
+            an.stdin.close()                     # the analyser emits the last snapshot at end of input
+        except (BrokenPipeError, OSError, ValueError):
+            pass
+        an.wait()
+        shutil.rmtree(tmp, ignore_errors=True)
+    return 0
+
+
 def cmd_trace(a):
     """Rebuild exact snapshots from a QNX kernel trace and show what sampling misses."""
     import kevtrace
@@ -890,10 +956,14 @@ def main(argv=None):
     p.add_argument("log"); p.add_argument("--bin", required=True, help="unstripped binary, or a directory of them named like the processes")
     p.add_argument("-o", required=True, help="output JSON, e.g. evidence/deadlock.sites.json")
     p.add_argument("--addr2line", default=os.environ.get("ADDR2LINE", "addr2line"))
+    p = sp.add_parser("tracelive", help="live trace mode: read scripts/trace-live.sh windows from stdin, write NDJSON")
+    p.add_argument("-p", help="only processes whose name starts with this"); p.add_argument("-r", help="ranks file")
+    p.add_argument("-l", type=int, default=2000)
+    p.add_argument("--bin", default=os.path.join(ROOT, "build", "host", "unsnarl"), help="host build of the C analyser")
     p = sp.add_parser("stats"); p.add_argument("log")
     p = sp.add_parser("selftest"); p.add_argument("--bin", default=os.path.join(ROOT, "build", "host", "unsnarl"))
     a = ap.parse_args(argv)
-    return {"analyse": cmd_analyse, "verify": cmd_verify, "report": cmd_report, "live": cmd_live, "stats": cmd_stats, "selftest": cmd_selftest, "trace": cmd_trace, "check": cmd_check, "sites": cmd_sites}[a.cmd](a) or 0
+    return {"analyse": cmd_analyse, "verify": cmd_verify, "report": cmd_report, "live": cmd_live, "stats": cmd_stats, "selftest": cmd_selftest, "trace": cmd_trace, "check": cmd_check, "sites": cmd_sites, "tracelive": cmd_tracelive}[a.cmd](a) or 0
 
 
 if __name__ == "__main__":

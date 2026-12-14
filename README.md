@@ -192,6 +192,17 @@ Measured on QNX 8.0 x86_64 with the `flash` scenario (the latent send cycle with
 | Kernel trace, 5 s of the same run | `LATENT_CYCLE` (logger ↔ planner) 0.95 s into the trace. Cycle waits lasted 3–256 µs; over those 5 s a 20 ms sampler would expect to catch 0.05 logger→planner waits and 0.02 planner→logger waits, and it needs both. C and Python agreed on 196/196 rebuilt snapshots |
 | Same comparison on `latent` (waits of 15–90 ms) | Both find the cycle; the trace at 0.58 s |
 
+### Live
+
+The trace can also be judged while it runs. `scripts/trace-live.sh` (copied by `make deploy`) records back-to-back windows with `tracelogger` and streams each one as it closes; `tracelive` decodes it, rebuilds snapshots and feeds them to the C analyser, whose output goes to the dashboard or to `check`:
+
+```sh
+ssh root@<target-ip> sh /tmp/unsnarl/trace-live.sh 1 \
+  | python3 host/unsnarl.py tracelive -p knot- -r lab/ranks.conf | python3 host/unsnarl.py live
+```
+
+`tracelogger` writes a file that `traceprinter` can read only once it is complete, so the dashboard runs about one window behind, and restarting the logger leaves short untraced gaps. `tracelive` prints each gap and forgets thread states across it rather than carrying over a state it did not see. Measured on the x86_64 QEMU target with `flash` and 1 s windows: 7 windows, gaps of 70–220 ms, 91.7% of 7.5 s traced, `LATENT_CYCLE` 0.53 s in, 284/284 snapshots re-verified (`check` on the stream). Before splitting `replay()` into a reusable rebuilder, its output on the recorded 5 s trace was saved; after the change it is byte-identical.
+
 The kernel trace carries no thread priorities and no mutex owners, so trace mode judges message passing only: `INVERSION`, `NO_INHERIT` and mutex deadlocks stay with the sampler. A small hand-written trace (`tests/fixtures/trace-mini.txt`, events out of order across CPUs) is part of `make test`.
 
 ## Captured runs (site)
