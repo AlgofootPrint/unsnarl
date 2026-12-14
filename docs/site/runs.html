@@ -106,7 +106,8 @@ footer{border-top:1px solid var(--rule);padding:24px 0 48px;color:var(--ink-3);f
 @media (hover:hover){.replay:hover{border-color:var(--ink-3)}}
 .vp{position:relative;height:640px;overflow:hidden;background:var(--bg)}
 .vp iframe{position:absolute;top:0;left:0;width:1440px;border:0;transform-origin:0 0}
-.pin{position:absolute;z-index:2;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font:600 12.5px var(--sans);box-shadow:0 0 0 3px #fff;pointer-events:none;transition:top 150ms var(--ease)}
+.frame.scrolled .pin{opacity:0}
+.pin{position:absolute;z-index:2;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font:600 12.5px var(--sans);box-shadow:0 0 0 3px #fff;pointer-events:none;transition:opacity 150ms var(--ease)}
 .notes{list-style:none;margin:0;padding:24px 0 8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
 .notes b{display:flex;gap:10px;align-items:center;font:600 16px var(--sans);margin-bottom:4px}
 .notes b span{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:#fff;font-size:12.5px;flex:none}
