@@ -648,12 +648,64 @@ def cmd_selftest(a):
     drills.append(("thread table edited", edited))
     truncated = [{"_bad": "line 1: truncated"}] + good[1:]
     drills.append(("record truncated", truncated))
+    # Trace mode: a hand-written kernel trace (events out of order across CPUs) with a
+    # 12 us send cycle; both analysers must agree on the rebuilt snapshots and find it.
+    import kevtrace
+    tdir = os.path.join(ROOT, "build")
+    os.makedirs(tdir, exist_ok=True)
+    tsnap = os.path.join(tdir, "trace-mini.snap")
+    frames, waits, tnames, tend = kevtrace.replay(open(os.path.join(fx, "trace-mini.txt"), encoding="utf-8"), "knot-")
+    kevtrace.write_snap(frames, tsnap, "trace-mini")
+    rows = {(r["from"], r["to"]): r for r in kevtrace.wait_table(waits, tnames, 20, "knot-", tend)}
+    p = subprocess.run([a.bin, "replay", tsnap, "-r", ranks], capture_output=True, text=True)
+    c_recs = load_ndjson(p.stdout.splitlines())
+    hist = History(2000, read_ranks(ranks))
+    py = [analyse(s, hist)[0] for s in read_snapshots(tsnap)]
+    t_same = bool(c_recs) and len(c_recs) == len(py) and all(canon(c["report"]) == canon(h) for c, h in zip(c_recs, py))
+    t_cycle = bool(c_recs) and any(f["kind"] == "LATENT_CYCLE" for f in c_recs[-1]["report"]["findings"])
+    lp, pl = rows.get(("knot-logger", "knot-planner")), rows.get(("knot-planner", "knot-logger"))
+    t_times = bool(lp and pl) and lp["max_us"] == 12 and pl["max_us"] == 9
+    t_ok = t_same and t_cycle and t_times
+    fails += not t_ok
+    print("\ntrace mode (tests/fixtures/trace-mini.txt): C==Py %s, latent cycle %s, wait timing %s  %s"
+          % ("yes" if t_same else "NO", "yes" if t_cycle else "NO", "yes" if t_times else "NO", "PASS" if t_ok else "FAIL"))
+
     print("\ntamper drill                 caught")
     for label, recs in drills:
         caught = not all(r["ok"] for r in verify_records(recs))
         fails += not caught
         print("  %-26s %s" % (label, "yes" if caught else "NO  <-- verify accepted tampered evidence"))
     return 1 if fails else 0
+
+
+def cmd_trace(a):
+    """Rebuild exact snapshots from a QNX kernel trace and show what sampling misses."""
+    import kevtrace
+    frames, waits, names, end_ns = kevtrace.replay(kevtrace.to_text(a.file), a.p)
+    out = a.o or (os.path.splitext(a.file)[0] + ".snap")
+    kevtrace.write_snap(frames, out, os.path.basename(a.file))
+    rows = kevtrace.wait_table(waits, names, a.i, a.p, end_ns)
+    hist = History(a.l, read_ranks(a.r))
+    first, kinds = {}, {}
+    for ts, threads in frames:
+        rep, _ = analyse({"ts_ns": ts, "threads": threads}, hist)
+        for f in rep["findings"]:
+            first.setdefault(f["kind"], (ts, f["detail"]))
+        kinds[rep["verdict"]] = kinds.get(rep["verdict"], 0) + 1
+    print("trace %s: %.3f s, %d send/reply waits -> %d snapshots in %s" % (a.file, end_ns / 1e9, len(waits), len(frames), out))
+    print("\nsend/reply waits by edge (a %d ms sampler catches a wait of length d with probability d/%d ms)" % (a.i, a.i))
+    print("  %-16s %-16s %6s %9s %9s %9s %9s %9s" % ("client", "server", "waits", "min us", "median us", "max us", "< interval", "sampled~"))
+    for r in rows[: a.top]:
+        print("  %-16s %-16s %6d %9d %9d %9d %9d %9.2f" % (r["from"][:16], r["to"][:16], r["waits"], r["min_us"],
+              r["median_us"], r["max_us"], r["shorter_than_interval"], r["expected_sampled"]))
+    print("\nverdicts over the trace:", ", ".join("%s=%d" % kv for kv in sorted(kinds.items())))
+    for k, (ts, d) in sorted(first.items(), key=lambda x: x[1][0]):
+        print("  first %-14s t = %9.6f s  %s" % (k, ts / 1e9, d))
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as f:
+            json.dump({"file": os.path.basename(a.file), "duration_ns": end_ns, "interval_ms": a.i, "edges": rows,
+                       "first": {k: {"t_ns": v[0], "detail": v[1]} for k, v in first.items()}}, f, indent=1)
+    return 0
 
 
 def main(argv=None):
@@ -668,10 +720,15 @@ def main(argv=None):
     p = sp.add_parser("live"); p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--replay", help="feed a recorded NDJSON file at its original pace instead of stdin")
     p.add_argument("--speed", type=float, default=1.0)
+    p = sp.add_parser("trace", help="rebuild exact snapshots from a QNX kernel trace (.kev or traceprinter text)")
+    p.add_argument("file"); p.add_argument("-p", help="only processes whose name starts with this")
+    p.add_argument("-o", help="output .snap (default: next to the input)"); p.add_argument("-r")
+    p.add_argument("-l", type=int, default=2000); p.add_argument("-i", type=int, default=20, help="sampling interval to compare with, ms")
+    p.add_argument("--top", type=int, default=12); p.add_argument("--json", help="write the edge table as JSON")
     p = sp.add_parser("stats"); p.add_argument("log")
     p = sp.add_parser("selftest"); p.add_argument("--bin", default=os.path.join(ROOT, "build", "host", "unsnarl"))
     a = ap.parse_args(argv)
-    return {"analyse": cmd_analyse, "verify": cmd_verify, "report": cmd_report, "live": cmd_live, "stats": cmd_stats, "selftest": cmd_selftest}[a.cmd](a) or 0
+    return {"analyse": cmd_analyse, "verify": cmd_verify, "report": cmd_report, "live": cmd_live, "stats": cmd_stats, "selftest": cmd_selftest, "trace": cmd_trace}[a.cmd](a) or 0
 
 
 if __name__ == "__main__":

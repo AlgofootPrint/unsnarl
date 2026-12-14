@@ -1,0 +1,27 @@
+TRACEPRINTER version 1.02
+ -- HEADER FILE INFORMATION -- 
+  TRACE_CYCLES_PER_SEC:: 1000000000
+         TRACE_CPU_NUM:: 2
+ -- KERNEL EVENTS -- 
+t:0x0000000000000010 CPU:00 PROCESS         :PROCCREATE_NAME   
+                      ppid:1
+                       pid:100
+                      name:./knot-logger
+t:0x0000000000000011 CPU:00 PROCESS         :PROCCREATE_NAME   
+                      ppid:1
+                       pid:200
+                      name:./knot-planner
+t:0x0000000000000020 CPU:00 THREAD          :THRECEIVE          pid:100 tid:1 
+t:0x0000000000000021 CPU:00 THREAD          :THRUNNING          pid:100 tid:2 
+t:0x0000000000000022 CPU:01 THREAD          :THRECEIVE          pid:200 tid:1 
+t:0x000000000000a000 CPU:01 THREAD          :THRUNNING          pid:200 tid:1 
+t:0x0000000000003000 CPU:00 KER_CALL        :MSG_SENDV/11       coid:0x40000001 msg[0]:"" (0x00004b01)
+t:0x0000000000003010 CPU:00 COMM            :SND_MESSAGE        rcvid:0x00000001 pid:200
+t:0x0000000000003020 CPU:00 THREAD          :THREPLY            pid:100 tid:2 
+t:0x0000000000006020 CPU:00 THREAD          :THREADY            pid:100 tid:2 
+t:0x000000000000a010 CPU:01 KER_CALL        :MSG_SENDV/11       coid:0x40000002 msg[0]:"" (0x00004b01)
+t:0x000000000000a020 CPU:01 COMM            :SND_MESSAGE        rcvid:0x00000002 pid:100
+t:0x000000000000a030 CPU:01 THREAD          :THSEND             pid:200 tid:1 
+t:0x000000000000a530 CPU:00 THREAD          :THREPLY            pid:200 tid:1 
+t:0x000000000000c530 CPU:01 THREAD          :THREADY            pid:200 tid:1 
+t:0x000000000000c600 CPU:01 THREAD          :THRECEIVE          pid:200 tid:1 

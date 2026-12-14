@@ -1,0 +1,87 @@
+{
+ "file": "flash.kev",
+ "duration_ns": 4993955610,
+ "interval_ms": 20,
+ "edges": [
+  {
+   "from": "knot-fusion",
+   "to": "knot-lidar",
+   "waits": 24,
+   "min_us": 4,
+   "median_us": 7,
+   "max_us": 18,
+   "shorter_than_interval": 24,
+   "expected_sampled": 0.01
+  },
+  {
+   "from": "knot-planner",
+   "to": "knot-fusion",
+   "waits": 24,
+   "min_us": 16,
+   "median_us": 120,
+   "max_us": 204,
+   "shorter_than_interval": 24,
+   "expected_sampled": 0.13
+  },
+  {
+   "from": "knot-planner",
+   "to": "knot-logger",
+   "waits": 24,
+   "min_us": 3,
+   "median_us": 14,
+   "max_us": 128,
+   "shorter_than_interval": 24,
+   "expected_sampled": 0.02
+  },
+  {
+   "from": "knot-ui",
+   "to": "knot-planner",
+   "waits": 19,
+   "min_us": 35,
+   "median_us": 191,
+   "max_us": 488,
+   "shorter_than_interval": 19,
+   "expected_sampled": 0.21
+  },
+  {
+   "from": "knot-logger",
+   "to": "knot-planner",
+   "waits": 5,
+   "min_us": 139,
+   "median_us": 176,
+   "max_us": 256,
+   "shorter_than_interval": 5,
+   "expected_sampled": 0.05
+  },
+  {
+   "from": "knot-logger",
+   "to": "devb-eide",
+   "waits": 1,
+   "min_us": 260,
+   "median_us": 260,
+   "max_us": 260,
+   "shorter_than_interval": 1,
+   "expected_sampled": 0.01
+  },
+  {
+   "from": "knot-ui",
+   "to": "devb-eide",
+   "waits": 1,
+   "min_us": 80,
+   "median_us": 80,
+   "max_us": 80,
+   "shorter_than_interval": 1,
+   "expected_sampled": 0.0
+  }
+ ],
+ "first": {
+  "LATENT_CYCLE": {
+   "t_ns": 951711744,
+   "detail": "send cycle observed: knot-logger <-> knot-planner (violates the send hierarchy)"
+  },
+  "RANK_VIOLATION": {
+   "t_ns": 951711744,
+   "detail": "knot-logger (rank 4) sends to knot-planner (rank 1): sends must go up"
+  }
+ }
+}

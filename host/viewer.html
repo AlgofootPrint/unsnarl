@@ -470,7 +470,7 @@ function draw(){
   $("vword").textContent = (COPY[r.verdict]||{w:r.verdict}).w;
   $("vlede").textContent = (COPY[r.verdict]||{l:""}).l;
   const fn = fr.n || cur+1, ft = (DATA && DATA.total) || frames.length;
-  $("eyebrow").textContent = `Wait-for graph · snapshot ${fn} of ${ft} · t = ${((fr.ts_ns - frames[0].ts_ns)/1e9).toFixed(2)} s`;
+  $("eyebrow").textContent = `Wait-for graph · snapshot ${fn} of ${ft} · t = ${((fr.ts_ns - (fr.source==="trace" ? 0 : frames[0].ts_ns))/1e9).toFixed(fr.source==="trace" ? 6 : 2)} s`;
   $("sThreads").textContent = fr.threads.length; $("sWaiting").textContent = r.waiting; $("sDead").textContent = r.deadlocked;
   $("sCap").textContent = fr.capture_us ? fr.capture_us : "n/a";
   $("src").textContent = "source " + (fr.source||"?");
@@ -579,7 +579,7 @@ function drawGraph(fr){
       out += `<g class="trow${hl?" hl":""}"><rect class="rowbg" x="${b.x+4}" y="${yy}" width="${b.w-8}" height="${ROW}" rx="5" fill="transparent"/>`;
       out += `<circle class="pip" cx="${b.x+17}" cy="${yy+ROW/2}" r="4" fill="${c}"/>`;
       out += `<text x="${b.x+28}" y="${yy+15}">t${t.tid}</text><text class="st" x="${b.x+56}" y="${yy+15}" style="fill:${c}">${esc(t.state)}</text>`;
-      out += `<text x="${b.x+b.w-12}" y="${yy+15}" text-anchor="end">${esc(tgt)}${tgt?"  ":""}p${t.prio}${t.prio!==t.rprio?"·base "+t.rprio:""}</text></g>`;
+      out += `<text x="${b.x+b.w-12}" y="${yy+15}" text-anchor="end">${esc(tgt)}${(fr.source==="trace")?"":(tgt?"  ":"")+"p"+t.prio+(t.prio!==t.rprio?"·base "+t.rprio:"")}</text></g>`;
     });
     out += `</g>`;
   }
@@ -637,7 +637,7 @@ function drawTable(fr){
   $("tbl").innerHTML = `<thead><tr><th>pid</th><th>tid</th><th>name</th><th>prio</th><th>real</th><th>state</th><th>blocked on</th><th>blame chain</th></tr></thead><tbody>` +
     fr.threads.map(t=>{const k=key(t.pid,t.tid), bp = fr.paths && fr.paths[k];
       const on = (t.state==="SEND"||t.state==="REPLY") ? `pid ${t.on_pid} ch ${t.on_chid}` : (t.state==="MUTEX"||t.state==="JOIN") ? `tid ${t.on_tid||"?"}` : t.state==="RECEIVE" ? `ch ${t.on_chid}` : "";
-      return `<tr class="${D.has(k)?"d":W.has(t.state)?"w":""}"><td>${t.pid}</td><td>${t.tid}</td><td>${esc(t.name)}</td><td>${t.prio}</td><td>${t.rprio}</td><td>${t.state}</td><td>${on}</td><td>${bp?bp.map(([p,tt])=>p+"/"+tt).join(" → "):""}</td></tr>`}).join("") + `</tbody>`;
+      return `<tr class="${D.has(k)?"d":W.has(t.state)?"w":""}"><td>${t.pid}</td><td>${t.tid}</td><td>${esc(t.name)}</td><td>${fr.source==="trace"?"–":t.prio}</td><td>${fr.source==="trace"?"–":t.rprio}</td><td>${t.state}</td><td>${on}</td><td>${bp?bp.map(([p,tt])=>p+"/"+tt).join(" → "):""}</td></tr>`}).join("") + `</tbody>`;
 }
 
 $("prev").onclick = ()=>{ if(cur>0){cur--; follow=false; sel=null; draw();} };

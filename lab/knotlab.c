@@ -291,6 +291,12 @@ static const scenario_t scenarios[] = {
         { "knot-logger",  { "-p", "12", "-s", "15", "-c", "planner:700", "-L", "planner:40", NULL } },
         { "knot-planner", { "-p", "12", "-s", "5", "-d", "fusion", "-d", "logger", NULL } },
         { "knot-ui",      { "-p", "10", "-c", "planner:250", NULL } } } },
+    { "flash", "latent's send cycle with no work anywhere: every wait lasts microseconds, invisible to sampling", {
+        { "knot-lidar",   { "-p", "12", "-s", "0", NULL } },
+        { "knot-fusion",  { "-p", "12", "-s", "0", "-d", "lidar", NULL } },
+        { "knot-logger",  { "-p", "12", "-s", "0", "-c", "planner:1000", NULL } },
+        { "knot-planner", { "-p", "12", "-s", "0", "-d", "fusion", "-d", "logger", NULL } },
+        { "knot-ui",      { "-p", "10", "-c", "planner:250", NULL } } } },
     { "inversion", "fixed-priority server (prio 10) serves a prio-40 client while a prio-25 hog runs", {
         { "knot-fusion",  { "-p", "10", "-s", "20", "-S", "-F", NULL } },
         { "knot-hog",     { "-p", "25", "-H", NULL } },

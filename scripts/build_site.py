@@ -35,6 +35,9 @@ RUNS = [
     ("healthy", "Healthy pipeline", "All sends go up the hierarchy."),
     ("system", "Whole system, unscoped", "Every process on the target, no filter, real services only."),
     ("mixed", "Deadlock among system threads", "The deadlock scenario planted among all system processes."),
+    ("flash.sampled", "Microsecond cycle · sampled", "The latent cycle with no work anywhere, watched by the 20 ms sampler."),
+    ("flash.trace", "Microsecond cycle · kernel trace", "The same run, rebuilt from a 5 s tracelogger capture of every kernel event."),
+    ("latent.trace", "Latent cycle · kernel trace", "The ordinary latent scenario through the kernel trace, for comparison."),
 ]
 ORDER = ["DEADLOCK", "INVERSION", "RISK", "INCOMPLETE", "OK"]
 TONE = {"DEADLOCK": "crit", "INVERSION": "crit", "RISK": "warn", "INCOMPLETE": "warn", "OK": "ok"}
@@ -44,8 +47,13 @@ def import_evidence():
     for arch, _, _, src in TARGETS:
         out = os.path.join(SITE, "data", arch)
         os.makedirs(out, exist_ok=True)
+        edges = os.path.join(src, "trace", "flash.edges.json")
+        if os.path.exists(edges):
+            shutil.copy(edges, os.path.join(out, "flash.edges.json"))
         for run, _, _ in RUNS:
             p = os.path.join(src, run + ".ndjson")
+            if not os.path.exists(p):
+                p = os.path.join(src, "trace", run + ".ndjson")
             if not os.path.exists(p):
                 continue
             with open(p, "rb") as fi, gzip.GzipFile(os.path.join(out, run + ".ndjson.gz"), "wb", mtime=0) as fo:
@@ -54,7 +62,7 @@ def import_evidence():
 
 def summarise(recs):
     counts, first = {}, {}
-    t0 = recs[0]["ts_ns"]
+    t0 = 0 if recs[0].get("source") == "trace" else recs[0]["ts_ns"]   # trace times count from the trace start
     for r in recs:
         if "_bad" in r:
             continue
@@ -93,7 +101,7 @@ def main():
             print("%-10s %-10s %5d/%-5d verified, %4d frames embedded, worst %s" %
                   (arch, run, payload["verified"], payload["total"], len(payload["frames"]), s["worst"]))
     with open(os.path.join(SITE, "index.html"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(index_html(cells, total_v, total_n))
+        f.write(index_html(cells, total_v, total_n).replace("{{TRACE}}", trace_html(cells)))
     shutil.copy(os.path.join(ROOT, "host", "assets", "mark.svg"), os.path.join(SITE, "mark.svg"))
     print("index: %d/%d snapshots verified across %d runs" % (total_v, total_n, len(cells)))
 
@@ -112,6 +120,27 @@ def cell_html(arch, run, s):
             '<span class="meta">%d threads · capture %.1f ms · <b class="%s">%d/%d re-verified</b></span></a></td>'
             % (arch, run, TONE[s["worst"]], s["worst"], bars, html.escape(first), s["threads"], s["cap_med"] / 1000,
                "ok" if ok else "crit", s["verified"], s["total"]))
+
+
+def trace_html(cells):
+    """The sampler-versus-kernel-trace comparison, from the flash evidence."""
+    ej = os.path.join(SITE, "data", "x86_64", "flash.edges.json")
+    smp, trc = cells.get(("x86_64", "flash.sampled")), cells.get(("x86_64", "flash.trace"))
+    if not (os.path.exists(ej) and smp and trc):
+        return ""
+    e = json.load(open(ej, encoding="utf-8"))
+    rows = "".join("<tr><td>%s &rarr; %s</td><td>%d</td><td>%d&ndash;%d &micro;s</td><td>%.2f</td></tr>" % (
+        html.escape(r["from"]), html.escape(r["to"]), r["waits"], r["min_us"], r["max_us"], r["expected_sampled"])
+        for r in e["edges"] if r["from"].startswith("knot-") and r["to"].startswith("knot-"))
+    t_cyc = trc["first"].get("LATENT_CYCLE")
+    n_ok = smp["counts"].get("OK", 0)
+    return """<section class="trace" id="trace"><div class="eyebrow">Kernel trace mode</div>
+<h2>A send cycle that sampling cannot see</h2>
+<p class="lede">In <code>flash</code> no server does any work, so every wait lasts microseconds. The send cycle is there all the same: the logger calls the planner while the planner calls the logger. The 20&nbsp;ms sampler took %d snapshots and called every one <b class="ok">OK</b>. A 5&nbsp;s kernel trace from QNX's instrumented kernel (<code>tracelogger</code>) records every state change, and Unsnarl rebuilt %d exact snapshots from it.</p>
+<div class="vs"><a class="vcard" href="x86_64/flash.sampled.html"><span class="k">20 ms sampling · %d snapshots</span><b class="ok">OK</b><span>cycle never observed</span></a>
+<a class="vcard hit" href="x86_64/flash.trace.html"><span class="k">kernel trace · 5 s</span><b class="warn">LATENT_CYCLE</b><span>found %.2f s into the trace · C and Python agree %d/%d</span></a></div>
+<table class="edges"><thead><tr><th>send edge (knot-*)</th><th>waits in 5 s</th><th>duration</th><th>expected catches by a 20 ms sampler</th></tr></thead><tbody>%s</tbody></table>
+</section>""" % (n_ok, trc["total"], n_ok, t_cyc if t_cyc is not None else -1, trc["verified"], trc["total"], rows)
 
 
 def index_html(cells, total_v, total_n):
@@ -159,6 +188,16 @@ a.run:hover,a.run:focus-visible{background:#EEF6FB;outline:none}
 .v{font:700 13px/1 var(--mono);letter-spacing:.08em}.v.crit,b.crit{color:var(--crit)}.v.warn{color:var(--warn)}.v.ok,b.ok{color:var(--ok)}
 .bar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line)}.bar i.crit{background:var(--crit)}.bar i.warn{background:var(--warn)}.bar i.ok{background:var(--ok)}
 .meta{font:400 12.5px/1.4 var(--mono);color:var(--mute)}
+.trace{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:28px;margin:14px 0 26px}
+.trace h2{font:700 clamp(22px,3vw,32px)/1.15 var(--disp);margin:10px 0 12px;letter-spacing:-.01em}
+.vs{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:20px 0}
+.vcard{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:12px;padding:16px 18px;text-decoration:none;background:var(--bg)}
+.vcard:hover{border-color:var(--cyan)}.vcard.hit{border-color:var(--warn);background:#FFF8EC}
+.vcard .k{font:600 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.vcard b{font:700 26px/1.1 var(--disp)}.vcard b.warn{color:var(--warn)}.vcard span:last-child{font:400 13px/1.4 var(--mono);color:var(--mute)}
+table.edges{border-spacing:0;margin:6px 0 0;font:13px/1.4 var(--mono)}table.edges th{font:600 11px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);padding:8px 10px;border-bottom:1px solid var(--line);background:none;border-radius:0;width:auto}
+table.edges td{padding:8px 10px;border:0;border-bottom:1px solid var(--line);width:auto;background:none}
+@media (max-width:760px){.trace{padding:18px}table.edges{display:block;overflow-x:auto}table.edges thead{display:table-header-group}}
 .notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:56px}
 .note{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;font-size:14px;color:var(--mute)}
 .note b{color:var(--ink);display:block;font:700 14px/1.3 var(--disp);margin-bottom:6px}
@@ -170,7 +209,7 @@ td::before{display:block;padding:10px 16px 0;font:600 11px var(--mono);letter-sp
 td:nth-of-type(1)::before{content:"X86_64"}td:nth-of-type(2)::before{content:"AARCH64LE"}}
 </style></head><body>
 <header><div class="wrap"><a class="brand" href="#"><img src="mark.svg" alt=""><span>unsnarl</span><small>for QNX</small></a>
-<nav><a href="#runs">Runs</a><a href="#how">How to check</a></nav></div></header>
+<nav><a href="#trace">Trace</a><a href="#runs">Runs</a><a href="#how">How to check</a></nav></div></header>
 <main class="wrap">
 <section class="hero"><div class="eyebrow">Captured on QNX 8.0 · x86_64 and aarch64le</div>
 <h1>Every run below was recorded on a QNX 8.0 target and re-checked on the host.</h1>
@@ -178,6 +217,7 @@ td:nth-of-type(1)::before{content:"X86_64"}td:nth-of-type(2)::before{content:"AA
 <div class="facts"><div class="fact"><b>{{TOTAL}}</b><span>snapshots re-derived identically by the independent host implementation</span></div>
 <div class="fact"><b>{{RUNS}}</b><span>recorded runs across two CPU architectures</span></div>
 <div class="fact"><b>2</b><span>implementations (C on the target, Python on the host) that must agree</span></div></div></section>
+{{TRACE}}
 <section id="runs"><table><thead><tr><th></th>{{HEADS}}</tr></thead><tbody>
 {{ROWS}}
 </tbody></table></section>

@@ -99,6 +99,7 @@ One binary, many roles, all talking raw QNX IPC (`ChannelCreate`, `ConnectAttach
 | `inherit` | same load on a default channel: the kernel inherits priority | `OK` (contrast case) |
 | `lostreply` | lidar drops request #6 without `MsgReply()` | `RISK` (`LOST_REPLY` + `LONG_BLOCK`s) |
 | `mutex` | two threads take two mutexes in opposite order | `DEADLOCK` (or `INCOMPLETE` if the owner is unreadable) |
+| `flash` | `latent`'s send cycle with no work anywhere, so every wait lasts microseconds | `OK` to the sampler; `LATENT_CYCLE` in kernel trace mode |
 
 `knotlab` prints measured round-trip latency for each client every 5 s. Running `inversion` and then `inherit` gives a direct measurement of what priority inheritance buys.
 
@@ -130,13 +131,38 @@ Being exact about this matters more than sounding complete.
 | Deadlock planted among all system processes (about 269 threads) | **Measured:** `LATENT_CYCLE` at 3.2 s, `DEADLOCK` at 11.8 s; every finding pointed at lab processes. A later watch also found the planted processes still deadlocked after the run, because the cleanup had not killed them |
 | All of the above | **Re-verified:** 15500/15500 snapshots re-derived identically by the host implementation. The evidence is in `docs/site/data/` and CI re-checks it |
 
+## Kernel trace mode: what sampling cannot see
+
+Sampling only sees a thread that is still blocked when the snapshot is taken. A send cycle whose waits last microseconds is invisible to it, and it is exactly the kind that ships and deadlocks months later under a different load. QNX's instrumented kernel (`procnto-smp-instr`, the default on the quick-start image) can log every thread state change and message instead:
+
+```sh
+# on the target, as root: run a scenario under the sampler and a 5 s kernel trace at once
+sh /tmp/unsnarl/trace-scenario.sh flash 20 5
+# on the host (SDP env sourced for traceprinter): rebuild exact snapshots, then judge them twice
+python3 host/unsnarl.py trace evidence/flash.kev -p knot- -r lab/ranks.conf     # writes flash.snap
+./build/host/unsnarl replay evidence/flash.snap -r lab/ranks.conf > flash.trace.ndjson
+python3 host/unsnarl.py verify flash.trace.ndjson
+```
+
+`host/kevtrace.py` replays `THREAD`, `COMM :SND_MESSAGE` and process-name events in time order (they arrive in per-CPU buffers) and writes one snapshot per send/reply transition in the sampler's own format. The C and Python analysers then judge them independently, exactly as for sampled captures. It also prints every send edge with its wait count, durations and how many of those waits a sampler of a given period would be expected to catch.
+
+Measured on QNX 8.0 x86_64 with the `flash` scenario (the latent send cycle with no work anywhere):
+
+| Input | Result |
+|---|---|
+| 20 ms sampler, 20 s, 1000 snapshots | `OK` in all 1000: the cycle was never observed |
+| Kernel trace, 5 s of the same run | `LATENT_CYCLE` (logger ↔ planner) 0.95 s into the trace. Cycle waits lasted 3–256 µs; over those 5 s a 20 ms sampler would expect to catch 0.05 logger→planner waits and 0.02 planner→logger waits, and it needs both. C and Python agreed on 196/196 rebuilt snapshots |
+| Same comparison on `latent` (waits of 15–90 ms) | Both find the cycle; the trace at 0.58 s |
+
+The kernel trace carries no thread priorities and no mutex owners, so trace mode judges message passing only: `INVERSION`, `NO_INHERIT` and mutex deadlocks stay with the sampler. A small hand-written trace (`tests/fixtures/trace-mini.txt`, events out of order across CPUs) is part of `make test`.
+
 ## Captured runs (site)
 
 `docs/site/index.html` lists every recorded run for both targets; each opens the dashboard on the real snapshots. Rebuild it with `python3 scripts/build_site.py --import-evidence` after recording with `scripts/run-scenario.sh` (x86_64) and `scripts/arm/run-arm.sh` (aarch64le).
 
 ## Limitations
 
-- **Sampling.** A wait shorter than the sampling interval (default 100 ms in the scripts, minimum 10 ms) can be missed, so the latent-cycle detector only sees sends that block long enough to be sampled. A cycle Unsnarl reports is real; a clean report does not prove the absence of short cycles. A kernel-trace (`tracelogger`) input would remove this limit. It is the first item on the roadmap.
+- **Sampling.** A wait shorter than the sampling interval (20 ms in the scripts) can be missed, so a clean sampled report does not prove the absence of short send cycles. Kernel trace mode removes that limit for message passing, for as long as the trace runs (traces are large: about 1.5 MB per second on the test image).
 - **OR-model for servers.** Any free thread in a server process is assumed able to serve the request. A server that dedicates threads to channels can deadlock in ways Unsnarl under-reports, never over-reports.
 - **Mutex owners** are read best-effort from the waiter's address space. An owner that cannot be read becomes `OWNER_UNKNOWN` / `INCOMPLETE`, never a guess. Condvars and semaphores have no owner and are not analysed for cycles.
 - **Deferred replies.** Servers that hold requests on purpose are recognised by the `_NTO_CHF_UNBLOCK` flag on their channel and are not timed. The price: a genuinely lost reply inside such a resource manager is not reported either.
