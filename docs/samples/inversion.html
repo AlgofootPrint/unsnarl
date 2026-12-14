@@ -38,6 +38,10 @@ header.top .wrap{display:flex;align-items:center;gap:20px;height:var(--head)}
 .brand .mark{width:36px;height:18px;color:var(--accent)}
 .brand small{font:400 13px/1 var(--sans);color:var(--ink-3)}
 .spacer{flex:1}
+nav.site{display:flex;gap:2px;align-self:stretch}
+nav.site a{display:flex;align-items:center;padding:0 12px;font:500 14px/1 var(--sans);color:var(--ink-2);text-decoration:none;white-space:nowrap}
+@media (hover:hover){nav.site a:hover{color:var(--ink);background:var(--sunk)}}
+nav.site a[aria-current=page]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
 .meta-line{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;font:400 13px/1.3 var(--sans);color:var(--ink-3)}
 .meta-line b{font-weight:500;color:var(--ink-2)}
 .chip{display:inline-flex;align-items:center;gap:6px;font:500 13px/1 var(--sans);color:var(--ink-2);white-space:nowrap}
@@ -139,12 +143,15 @@ svg.graph{display:block;margin:0 auto;max-width:none}
 .empty{padding:16px 0 4px;color:var(--ink-2);border-top:1px solid var(--rule)}
 .empty strong{display:block;font:600 18px/1.3 var(--sans);color:var(--ok);margin-bottom:4px}
 
+/* tabs */
+.tabs{display:flex;gap:4px;margin:0 0 16px;border-bottom:1px solid var(--rule-2);overflow-x:auto;scrollbar-width:none}
+.tabs [role=tab]{appearance:none;border:0;background:none;font:500 14px/1 var(--sans);color:var(--ink-3);padding:12px 14px;margin-bottom:-1px;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap;border-radius:6px 6px 0 0;transition:color var(--t) var(--ease),background-color var(--t) var(--ease)}
+@media (hover:hover){.tabs [role=tab]:hover{color:var(--ink);background:var(--sunk)}}
+.tabs [role=tab][aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.tabs [role=tab]:focus-visible{outline-offset:-2px}
+.tabs .count{font-variant-numeric:tabular-nums;color:var(--ink-3);font-weight:400;margin-left:2px}
+.pane{margin-bottom:16px}.pane .howto{padding-top:4px}
 /* evidence */
-details.raw{margin-bottom:12px}
-details.raw summary{cursor:pointer;padding:16px 0;font:600 15px/1.3 var(--sans);color:var(--ink);list-style:none;display:flex;align-items:center;gap:8px}
-details.raw summary::-webkit-details-marker{display:none}
-details.raw summary svg{width:16px;height:16px;color:var(--ink-3);transition:transform var(--t) var(--ease)}
-details.raw[open] summary svg{transform:rotate(90deg)}
 .howto{max-width:72ch;padding-bottom:20px;color:var(--ink-2)}
 .howto b{color:var(--ink)}
 .tbl-wrap{overflow-x:auto;padding-bottom:18px}
@@ -156,6 +163,7 @@ footer{padding:16px 0 40px;color:var(--ink-3);font:400 13px/1.6 var(--sans)}
 footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
 
 @media (max-width:1060px){
+  #mode{display:none}
   main .grid{grid-template-columns:minmax(0,1fr)}
   .verdict{grid-template-columns:minmax(0,1fr)}
   .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -164,6 +172,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
   .wrap{padding:0 16px}
   header.top .wrap{gap:12px}
   .hide-sm{display:none!important}
+  nav.site a:not([aria-current]){display:none}
   .brand small{display:none}
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .stat:nth-child(3){border-left:0}
@@ -220,26 +229,36 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
     <div class="tl-meta"><span id="tlLeft">—</span><span id="tlHint">Drag across the bars to scrub · arrow keys step · F follows the latest</span><span id="tlRight">—</span></div>
   </section>
 
+  <div class="tabs" role="tablist" aria-label="Views of this snapshot">
+    <button role="tab" id="tab-graph" aria-controls="pane-graph" aria-selected="true">Graph and findings</button>
+    <button role="tab" id="tab-threads" aria-controls="pane-threads" aria-selected="false" tabindex="-1">Threads <span class="count" id="tabCount"></span></button>
+    <button role="tab" id="tab-method" aria-controls="pane-method" aria-selected="false" tabindex="-1">Method</button>
+  </div>
+  <div role="tabpanel" id="pane-graph" aria-labelledby="tab-graph">
   <section class="grid">
-    <div class="graph-col panel">
-      <div class="panel-h"><h2>Wait-for graph</h2><p>Servers sit above their clients, as QNX&rsquo;s send hierarchy asks. Sends should point up; a downward arrow breaks the rule.</p></div>
-      <div class="graph-scroll" id="graphScroll"><svg class="graph" id="graph" role="img" aria-label="Wait-for graph"></svg></div>
-      <div class="legend">
-        <span><i></i>waiting now</span><span><i class="cyc"></i>deadlock cycle</span>
-        <span><i class="lat"></i>latent cycle (seen, not yet locked)</span><span><i class="hist"></i>send seen earlier</span>
+      <div class="graph-col panel">
+        <div class="panel-h"><h2>Wait-for graph</h2><p>Servers sit above their clients, as QNX&rsquo;s send hierarchy asks. Sends should point up; a downward arrow breaks the rule.</p></div>
+        <div class="graph-scroll" id="graphScroll"><svg class="graph" id="graph" role="img" aria-label="Wait-for graph"></svg></div>
+        <div class="legend">
+          <span><i></i>waiting now</span><span><i class="cyc"></i>deadlock cycle</span>
+          <span><i class="lat"></i>latent cycle (seen, not yet locked)</span><span><i class="hist"></i>send seen earlier</span>
+        </div>
       </div>
-    </div>
-    <div class="find-col panel">
-      <div class="panel-h"><h2>Findings</h2><p id="fcount"></p></div>
-      <ul class="findings" id="findings"></ul>
-    </div>
-  </section>
-
-
-  <details class="raw panel" id="raw"><summary><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>Thread table for this snapshot</summary>
-    <div class="tbl-wrap"><table id="tbl"></table></div>
-  </details>
-  <details class="raw panel"><summary><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>How a verdict is reached</summary>
+      <div class="find-col panel">
+        <div class="panel-h"><h2>Findings</h2><p id="fcount"></p></div>
+        <ul class="findings" id="findings"></ul>
+      </div>
+    </section>
+  </div>
+  <div role="tabpanel" id="pane-threads" aria-labelledby="tab-threads" hidden>
+    <section class="panel pane">
+      <div class="panel-h"><h2>Thread table</h2><p>Every thread in this snapshot, as the target reported it. Rows in amber are waiting; rows in red are deadlocked.</p></div>
+      <div class="tbl-wrap"><table id="tbl"></table></div>
+    </section>
+  </div>
+  <div role="tabpanel" id="pane-method" aria-labelledby="tab-method" hidden>
+    <section class="panel pane">
+      <div class="panel-h"><h2>How a verdict is reached</h2></div>
     <div class="howto">
       <p>Each thread's kernel state comes from <code>devctl(DCMD_PROC_TIDSTATUS)</code> on the QNX target. SEND and REPLY threads wait on a server <em>process</em>; MUTEX and JOIN threads wait on one owner thread.</p>
       <p><b>Deadlock</b> is the largest set of waiting threads whose every target is also in the set. No thread in it can run again. Unsnarl reports it as cycles plus whatever is stuck behind them. Waits on a process outside the snapshot count as free, so a deadlock is never reported on a guess.</p>
@@ -247,7 +266,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
       <p><b>Inversion</b>: a waiter outranks the busy thread at the end of its blame chain, so priority was not inherited.</p>
       <p>Every frame here was recomputed from its raw thread table by a second implementation (<code>host/unsnarl.py</code>) and compared with what the target reported.</p>
     </div>
-  </details>
+    </section>
+  </div>
 </main>
 <footer><div class="wrap"><span id="foot">unsnarl · MIT</span><span>Arrow keys step through snapshots · F follows the latest</span></div></footer>
 
@@ -257,7 +277,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
  * except the dashes along live waits. */
 </script>
 <script>
-const DATA = {"label": "inversion \u00b7 synthetic fixture", "target": "synthetic fixture, not a capture", "frames": [{"n": 1, "ts_ns": 0, "source": "fixture", "capture_us": 0, "threads": [{"pid": 4101, "tid": 1, "name": "knot-ui", "prio": 40, "rprio": 40, "state": "REPLY", "on_pid": 4103, "on_tid": 0, "on_chid": 1}, {"pid": 4103, "tid": 1, "name": "knot-fusion", "prio": 10, "rprio": 10, "state": "READY", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 1, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 2, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 3, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "SIGWAIT", "on_pid": 0, "on_tid": 0, "on_chid": 0}], "report": {"verdict": "INVERSION", "waiting": 1, "deadlocked": 0, "findings": [{"kind": "INVERSION", "sev": 3, "chain": [[4101, 1], [4103, 1]], "dur_ms": 0, "wprio": 40, "rootprio": 10, "detail": "knot-ui (prio 40) waits on knot-fusion running at prio 10: priority was not inherited"}], "send_edges": [{"from": 4101, "to": 4103, "from_name": "knot-ui", "to_name": "knot-fusion", "seen": 1, "first_ns": 0, "last_ns": 0}]}, "paths": {"4101/1": [[4101, 1], [4103, 1]]}, "verified": true, "ranks": {"knot-ui": 0, "knot-planner": 1, "knot-fusion": 2, "knot-lidar": 3, "knot-logger": 4}}], "verified": 1, "total": 1, "generated": "2026-12-14 11:13:33"};
+const DATA = {"label": "inversion \u00b7 synthetic fixture", "target": "synthetic fixture, not a capture", "frames": [{"n": 1, "ts_ns": 0, "source": "fixture", "capture_us": 0, "threads": [{"pid": 4101, "tid": 1, "name": "knot-ui", "prio": 40, "rprio": 40, "state": "REPLY", "on_pid": 4103, "on_tid": 0, "on_chid": 1}, {"pid": 4103, "tid": 1, "name": "knot-fusion", "prio": 10, "rprio": 10, "state": "READY", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 1, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 2, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 3, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "SIGWAIT", "on_pid": 0, "on_tid": 0, "on_chid": 0}], "report": {"verdict": "INVERSION", "waiting": 1, "deadlocked": 0, "findings": [{"kind": "INVERSION", "sev": 3, "chain": [[4101, 1], [4103, 1]], "dur_ms": 0, "wprio": 40, "rootprio": 10, "detail": "knot-ui (prio 40) waits on knot-fusion running at prio 10: priority was not inherited"}], "send_edges": [{"from": 4101, "to": 4103, "from_name": "knot-ui", "to_name": "knot-fusion", "seen": 1, "first_ns": 0, "last_ns": 0}]}, "paths": {"4101/1": [[4101, 1], [4103, 1]]}, "verified": true, "ranks": {"knot-ui": 0, "knot-planner": 1, "knot-fusion": 2, "knot-lidar": 3, "knot-logger": 4}}], "verified": 1, "total": 1, "generated": "2026-12-14 11:19:37"};
 const LIVE = false;
 const COPY = {
   OK:{w:"Unsnarled", l:"Every wait resolves to a thread that can run. No cycles, no inversions."},
@@ -316,6 +336,7 @@ function draw(){
   $("verText").textContent = v===n && n ? `${n.toLocaleString("en")} of ${n.toLocaleString("en")} re-verified` : `${v.toLocaleString("en")} of ${n.toLocaleString("en")} re-verified`; $("ver").className = "chip " + (v===n && n ? "ok" : "bad");
   $("modeText").textContent = LIVE ? "Streaming" : "Recorded run"; $("mode").className = "chip hide-sm" + (LIVE ? " live" : "");
   drawGraph(fr); drawFindings(fr); drawTicks(); drawTable(fr);
+  $("tabCount").textContent = fr.threads.length;
   const sevOf = v => ({DEADLOCK:3,INVERSION:3,RISK:2,INCOMPLETE:1}[v]||0);
   if(lastShown !== null && cur !== lastShown){
     const prevSev = sevOf(frames[lastShown] ? frames[lastShown].report.verdict : "OK"), nowSev = sevOf(r.verdict);
@@ -480,8 +501,22 @@ function drawTable(fr){
 $("prev").onclick = ()=>{ if(cur>0){cur--; follow=false; sel=null; draw();} };
 $("next").onclick = ()=>{ if(cur<frames.length-1){cur++; follow = cur===frames.length-1; sel=null; draw();} };
 $("follow").onclick = ()=>{ follow = true; cur = frames.length-1; sel=null; draw(); };
+const TABS = [...document.querySelectorAll('[role="tab"]')];
+function showTab(t, focus){
+  TABS.forEach(x=>{ const on = x===t; x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1; $(x.getAttribute("aria-controls")).hidden = !on; });
+  if(focus) t.focus();
+  history.replaceState(null, "", "#" + t.id.slice(4));
+}
+TABS.forEach((t,i)=>{
+  t.addEventListener("click", ()=>showTab(t));
+  t.addEventListener("keydown", e=>{
+    const j = e.key==="ArrowRight" ? (i+1)%TABS.length : e.key==="ArrowLeft" ? (i-1+TABS.length)%TABS.length : e.key==="Home" ? 0 : e.key==="End" ? TABS.length-1 : -1;
+    if(j>=0){ e.preventDefault(); e.stopPropagation(); showTab(TABS[j], true); }
+  });
+});
+{ const t = $("tab-" + location.hash.slice(1)); if(t) showTab(t); }
 document.addEventListener("keydown", e=>{
-  if(e.target.closest && e.target.closest("input,textarea")) return;
+  if(e.target.closest && e.target.closest('input,textarea,[role="tab"]')) return;
   if(e.key==="ArrowLeft") $("prev").click(); else if(e.key==="ArrowRight") $("next").click(); else if(e.key==="f") $("follow").click(); else if(e.key==="Escape"){sel=null; draw();}
 });
 if(DATA && DATA.generated) $("foot").textContent = `unsnarl · ${DATA.label} · generated ${DATA.generated} · MIT`;
