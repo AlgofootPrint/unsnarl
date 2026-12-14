@@ -147,155 +147,38 @@ def trace_html(cells):
     return {"n_ok": n_ok, "t_cyc": t_cyc, "trc": trc, "rows": rows}
 
 
-def trace_intervals():
-    """Blocked-send intervals per thread, from the snapshots rebuilt out of the kernel trace."""
-    src = os.path.join(SITE, "data", "x86_64", "flash.trace.ndjson.gz")
-    if not os.path.exists(src):
-        return [], 0
-    recs = [r for r in U.load_ndjson(src) if "_bad" not in r]
-    name, open_, iv = {}, {}, []
-    for r in recs:
-        for t in r["threads"]:
-            name[t["pid"]] = t["name"]
-    for r in recs:
-        for t in r["threads"]:
-            k = (t["pid"], t["tid"])
-            st = (t["state"], t.get("on_pid")) if t["state"] in ("SEND", "REPLY") else None
-            cur = open_.get(k)
-            if cur and cur[0] != st:
-                iv.append((name[k[0]], name.get(cur[0][1], "?"), cur[1], r["ts_ns"]))
-                del open_[k]
-            if st and k not in open_:
-                open_[k] = (st, r["ts_ns"])
-    return iv, recs[-1]["ts_ns"]
+def vcards(t, prefix=""):
+    return """<div class="vs">
+<a class="vcard" href="%sx86_64/flash.sampled.html"><span class="how">Sampling every 20&nbsp;ms</span><b class="okt">OK</b>
+<span class="said">All <span class="num">%s</span> snapshots. The cycle is never seen.</span><span class="go">Replay the sampled run &rarr;</span></a>
+<a class="vcard hit" href="%sx86_64/flash.trace.html"><span class="how">Kernel trace, 5&nbsp;s</span><b class="warnt">Latent cycle</b>
+<span class="said">Found <span class="num">%.2f</span>&nbsp;s into the trace. C and Python agree on <span class="num">%d/%d</span> snapshots.</span><span class="go">Replay the trace &rarr;</span></a>
+</div>""" % (prefix, format(t["n_ok"], ","), prefix, t["t_cyc"] if t["t_cyc"] is not None else -1, t["trc"]["verified"], t["trc"]["total"])
 
 
-def fig_trace():
-    """Fig. 1: five seconds of kernel trace, the sampler's ticks, and a zoom on the first moment
-    when logger and planner were each waiting on the other. Drawn from the evidence."""
-    iv, end = trace_intervals()
-    if not iv:
-        return None
-    lanes = ["knot-ui", "knot-planner", "knot-logger", "knot-fusion", "knot-lidar"]
-    cyc = {("knot-logger", "knot-planner"), ("knot-planner", "knot-logger")}
-    # first overlap: logger waiting on planner while planner waits on logger
-    lp = [x for x in iv if (x[0], x[1]) == ("knot-logger", "knot-planner")]
-    pl = [x for x in iv if (x[0], x[1]) == ("knot-planner", "knot-logger")]
-    both = None
-    for a in lp:
-        for b in pl:
-            lo, hi = max(a[2], b[2]), min(a[3], b[3])
-            if hi > lo:
-                both = (a, b, lo, hi)
-                break
-        if both:
-            break
-    W, L, R = 1120, 118, 1104
-    span = 5e9
-    X = lambda t: L + (R - L) * t / span
-    o = []
-    o.append('<svg class="fig" viewBox="0 0 %d 470" role="img" aria-labelledby="f1t"><title id="f1t">Kernel trace of the flash scenario: '
-             'blocked sends per process over five seconds, with a zoom on a 3 microsecond window where logger and planner wait on each other.</title>' % W)
-    # sampler row
-    o.append('<text class="lab" x="0" y="24">20 ms sampler</text>')
-    o.append('<path class="tick" d="%s"/>' % "".join("M%.1f 14v14" % X(i * 20e6) for i in range(251)))
-    y0, LH = 52, 30
-    for i, ln in enumerate(lanes):
-        y = y0 + i * LH
-        o.append('<text class="lab" x="0" y="%d">%s</text><path class="lane" d="M%d %d H%d"/>' % (y + 15, ln[5:], L, y + 22, R))
-        marks_c, marks_o = [], []
-        for a, b, t0, t1 in iv:
-            if a != ln:
-                continue
-            x = X(t0)
-            (marks_c if (a, b) in cyc else marks_o).append("M%.1f %dv16" % (x, y + 5))
-        if marks_o:
-            o.append('<path class="m" d="%s"/>' % "".join(marks_o))
-        if marks_c:
-            o.append('<path class="mc" d="%s"/>' % "".join(marks_c))
-    ya = y0 + len(lanes) * LH + 4
-    o.append('<path class="axis" d="M%d %d H%d"/>' % (L, ya, R))
-    for sec in range(6):
-        o.append('<path class="axis" d="M%.1f %dv5"/><text class="num" x="%.1f" y="%d" text-anchor="%s">%d s</text>'
-                 % (X(sec * 1e9), ya, X(sec * 1e9), ya + 18, "start" if sec == 0 else "end" if sec == 5 else "middle", sec))
-    zoom = ""
-    if both:
-        a, b, lo, hi = both
-        zx = X(lo)
-        z0, z1 = a[2] - 20e3, a[3] + 30e3
-        ZL, ZR, zy = L, R, 330
-        ZX = lambda t: ZL + (ZR - ZL) * (t - z0) / (z1 - z0)
-        lane_y = {"knot-logger": zy, "knot-planner": zy + 44}
-        # leader from the overview mark to the zoom
-        o.append('<path class="lead" d="M%.1f %d V%d H%d M%.1f %d V%d H%d"/>' % (
-            zx, y0 + 2 * LH + 24, zy - 42, ZL, zx, zy - 42, zy - 42, ZR))
-        o.append('<text class="lab" x="0" y="%d">Zoom</text><text class="num" x="%d" y="%d" text-anchor="end">from t = %.6f s · %d µs shown</text>'
-                 % (zy - 46, ZR, zy - 50, z0 / 1e9, round((z1 - z0) / 1e3)))
-        o.append('<rect class="both" x="%.1f" y="%d" width="%.1f" height="%d"/>' % (ZX(lo), zy - 30, max(2, ZX(hi) - ZX(lo)), 104))
-        for nm, x in (("knot-logger", a), ("knot-planner", b)):
-            yy = lane_y[nm]
-            o.append('<text class="lab" x="0" y="%d">%s</text><path class="lane" d="M%d %d H%d"/>' % (yy + 15, nm[5:], ZL, yy + 26, ZR))
-            o.append('<rect class="bar" x="%.1f" y="%d" width="%.1f" height="18"/>' % (ZX(x[2]), yy + 4, max(2, ZX(x[3]) - ZX(x[2]))))
-            other = "planner" if nm == "knot-logger" else "logger"
-            lx = ZX(x[2])
-            anchor, tx = ("end", lx - 8) if nm == "knot-planner" else ("start", lx + 8)
-            o.append('<text class="note" x="%.1f" y="%d" text-anchor="%s">waits on %s · %.1f µs</text>' % (
-                tx if nm == "knot-planner" else lx + 8, yy + (17 if nm == "knot-planner" else -4), anchor, other, (x[3] - x[2]) / 1e3))
-        o.append('<text class="hot" x="%.1f" y="%d" text-anchor="end">each waits on the other · %.1f µs</text>' % (ZX(lo) - 8, zy - 16, (hi - lo) / 1e3))
-        zt = []
-        step = 50e3
-        t = a[2]
-        while t - step > z0:
-            t -= step
-        while t < z1:
-            zt.append('<path class="axis" d="M%.1f %dv5"/><text class="num" x="%.1f" y="%d" text-anchor="middle">%s µs</text>' % (
-                ZX(t), zy + 92, ZX(t), zy + 110, ("%+d" % round((t - a[2]) / 1e3)).replace("-", "−")))
-            t += step
-        o.append('<path class="axis" d="M%d %d H%d"/>%s' % (ZL, zy + 92, ZR, "".join(zt)))
-        zoom = (hi - lo) / 1e3
-    o.append("</svg>")
-    return {"svg": "".join(o), "both_us": zoom, "at": both[2] / 1e9 if both else None}
-
-
-def method_table(t, prefix=""):
-    if not t:
-        return ""
-    return """<table class="spec"><caption><span>Table 1</span>The same run, watched two ways</caption>
-<thead><tr><th>Method</th><th>What it saw</th><th>Verdict</th><th></th></tr></thead><tbody>
-<tr><td>Sampling, every 20&nbsp;ms</td><td><span class="num">%s</span> snapshots. The cycle is never in one of them.</td><td><b class="okt">OK</b></td><td><a href="%sx86_64/flash.sampled.html">Replay</a></td></tr>
-<tr class="hl"><td>Kernel trace, 5&nbsp;s</td><td>Every state change. Cycle found <span class="num">%.2f</span>&nbsp;s in; C and Python agree on <span class="num">%d/%d</span> snapshots.</td><td><b class="warnt">Latent cycle</b></td><td><a href="%sx86_64/flash.trace.html">Replay</a></td></tr>
-</tbody></table>""" % (format(t["n_ok"], ","), prefix, t["t_cyc"] if t["t_cyc"] is not None else -1,
-                        t["trc"]["verified"], t["trc"]["total"], prefix)
-
-
-def figure(fig):
-    if not fig:
-        return ""
-    return """<figure class="f1"><p class="swipe">Scroll the figure sideways for the full five seconds and the zoom.</p><div class="fig-scroll">%s</div>
-<figcaption><span>Fig. 1</span>Five seconds of kernel trace from a QNX&nbsp;8.0 x86_64 target running the <code>flash</code> scenario. Each mark is one blocked send; amber marks are sends between logger and planner. The ticks along the top are when a 20&nbsp;ms sampler looks. Below, the first moment the two were waiting on each other, at microsecond scale.</figcaption></figure>""" % fig["svg"]
-
-
-def trace_page(t, fig):
+def trace_page(t):
     if not t:
         return "<p>No kernel trace evidence in this build.</p>"
-    return """%s
+    return """<section class="trace">
+<h2>A send cycle that sampling cannot see</h2>
+<p class="lede">In the <code>flash</code> scenario no server does any work, so every wait lasts microseconds. The send cycle is there all the same: the logger calls the planner while the planner calls the logger. Both methods below watched the same run.</p>
 %s
-<section class="sec"><h2>Why sampling missed it</h2>
-<p class="body">Every wait in the cycle lasted microseconds. The table gives each send edge between the lab processes over the five seconds, and how many times a 20&nbsp;ms sampler should expect to catch one of its waits. Both cycle edges have to be caught to see the cycle.</p>
-<div class="tbl"><table class="spec edges"><caption><span>Table 2</span>Send edges in the trace</caption><thead><tr><th>Send edge</th><th class="r">Waits in 5&nbsp;s</th><th class="r">Duration</th><th class="r">Expected catches at 20&nbsp;ms</th></tr></thead><tbody>%s</tbody></table></div></section>
-<section class="sec"><h2>How it works</h2>
-<ol class="steps">
-<li><b>Record.</b> On the target, <code>tracelogger -n 0 -s 5</code> captures every kernel event from QNX&rsquo;s instrumented kernel for five seconds.</li>
-<li><b>Decode.</b> On the host, <code>traceprinter</code> turns the capture into text. Events arrive from per-CPU buffers, so Unsnarl orders them by timestamp.</li>
-<li><b>Rebuild.</b> Each send, reply and state change updates a model of every thread, and a snapshot is written at each change in the sampler&rsquo;s own format.</li>
-<li><b>Judge twice.</b> The C analyser and the Python one each judge every snapshot on their own. They must agree.</li>
+<p class="why">The trace comes from QNX&rsquo;s instrumented kernel (<code>tracelogger</code>), which records every thread state change. It also says why sampling missed it: each wait in the cycle was caught by a 20&nbsp;ms sampler with odds well under one.</p>
+<div class="tbl"><table class="edges"><thead><tr><th>Send edge</th><th class="r">Waits in 5&nbsp;s</th><th class="r">Duration</th><th class="r">Expected catches at 20&nbsp;ms</th></tr></thead><tbody>%s</tbody></table></div>
+</section>
+<section class="block"><h2>How it works</h2>
+<ol class="flow">
+<li><b>Record</b><span>On the target, <code>tracelogger -n 0 -s 5</code> captures every kernel event from QNX&rsquo;s instrumented kernel for five seconds.</span></li>
+<li><b>Decode</b><span>On the host, <code>traceprinter</code> turns the capture into text. Events come from per-CPU buffers, so Unsnarl sorts them by timestamp.</span></li>
+<li><b>Rebuild</b><span>Each send, reply and state change updates a model of every thread. One snapshot is written at each change, in the sampler&rsquo;s own format.</span></li>
+<li><b>Judge twice</b><span>The C analyser and the Python one each judge every snapshot on their own. They must agree.</span></li>
 </ol>
 <pre><code>python3 host/unsnarl.py trace flash.kev -p knot- -i 20</code></pre>
-<p class="body">The trace carries no thread priorities and no mutex owners, so trace mode judges message passing only. Priority inversions and mutex deadlocks stay with the sampler.</p></section>""" % (
-        figure(fig), method_table(t), t["rows"])
+<p class="note">The trace carries no thread priorities and no mutex owners, so trace mode judges message passing only. Priority inversions and mutex deadlocks stay with the sampler.</p>
+</section>""" % (vcards(t), t["rows"])
 
 
-TABS = [("index.html", "Overview"), ("trace.html", "Kernel trace"), ("runs.html", "Runs"), ("check.html", "Verify")]
+TABS = [("index.html", "Overview"), ("trace.html", "Kernel trace"), ("runs.html", "Runs"), ("check.html", "How to check")]
 
 
 def site_nav(current, prefix=""):
@@ -308,18 +191,8 @@ def shell(fname, title, body):
         .replace("{{BODY}}", body)
 
 
-REPORTS = [
-    ("Deadlock", "A set of threads each waiting on another in the set. None can run again.", "Cycle in the current wait-for graph; send, reply, mutex and join waits."),
-    ("Latent cycle", "A send cycle that has not locked up yet. It breaks QNX&rsquo;s send hierarchy.", "Cycle in the send graph accumulated across snapshots, or across the trace."),
-    ("Inversion", "A high-priority thread waits on lower-priority work that is not running.", "Blame chain from the waiter ends at a busy thread it outranks."),
-    ("No inheritance", "A client sends to a channel created with fixed priority, so the server is not lifted.", "Channel flags read through procfs, so it is caught even when waits are short."),
-    ("Lost reply", "A server received a request and never replied.", "A reply wait longer than the limit, on a channel that cannot be unblocked."),
-]
-
-
 def write_pages(cells, total_v, total_n):
     t = trace_html(cells)
-    fig = fig_trace()
     rows = []
     for run, title, desc in RUNS:
         if not any((a, run) in cells for a, _, _, _ in TARGETS):
@@ -327,41 +200,36 @@ def write_pages(cells, total_v, total_n):
         tds = "".join(cell_html(a, run, cells.get((a, run))) for a, _, _, _ in TARGETS)
         rows.append('<tr><th scope="row"><b>%s</b><span>%s</span></th>%s</tr>' % (title, html.escape(desc), tds))
     heads = "".join('<th scope="col"><b>%s</b><span>%s</span></th>' % (n, html.escape(d)) for _, n, d, _ in TARGETS)
-    proof = ('<dl class="proof"><div><dt>Snapshots re-derived identically</dt><dd><span class="okt">%s</span> / %s</dd></div>'
-             '<div><dt>Recorded runs</dt><dd>%d</dd></div><div><dt>Targets</dt><dd>x86_64 · aarch64le</dd></div>'
-             '<div><dt>Implementations that must agree</dt><dd>C · Python</dd></div></dl>'
+    proof = ('<p class="proof"><span class="okt"><b>%s</b> of <b>%s</b> snapshots re-derived identically</span>'
+             '<span><b>%d</b> recorded runs</span><span>x86_64 and aarch64le</span></p>'
              % (format(total_v, ","), format(total_n, ","), len(cells)))
-    start = "".join('<li><a href="%s/%s.html"><b>%s</b><span>%s</span><i>%s</i></a></li>' % (a, r, n, d, a) for a, r, n, d in [
-        ("x86_64", "deadlock", "Send-cycle deadlock", "Flagged as a latent cycle seven seconds before it locked up."),
+    start = "".join('<li><a href="%s/%s.html"><b>%s</b><span>%s</span></a></li>' % (a, r, n, d) for a, r, n, d in [
+        ("x86_64", "deadlock", "Send-cycle deadlock", "Warned as a latent cycle 7 seconds before it locked up."),
         ("x86_64", "inversion", "Priority inversion", "A fixed-priority channel denies the client inheritance."),
         ("x86_64", "mixed", "Deadlock among system threads", "The same deadlock, found among every process on the target."),
         ("aarch64le", "deadlock", "The same deadlock on Arm", "Recorded on an emulated aarch64le QNX 8.0 target.")])
-    reports = "".join("<tr><th scope=\"row\">%s</th><td>%s</td><td>%s</td></tr>" % r for r in REPORTS)
-    head = ("Logger and planner waited on each other for %.1f&nbsp;&micro;s. Sampling never saw it." % fig["both_us"]) if fig and fig["both_us"] else "Find the IPC deadlock before it ships."
     pages = {
-        "index.html": ("Unsnarl · wait-for graphs for QNX 8.0", """<section class="hero">
-<h1>%s</h1>
-<p class="lede">Unsnarl is a wait-for graph analyser for QNX&nbsp;8.0. It reads every thread&rsquo;s blocking state, or the kernel&rsquo;s own event trace, and names deadlocks, priority inversions and lost replies before they lock up a system in the field.</p>
-</section>
-%s
-%s
-<section class="sec"><h2>What it reports</h2>
-<table class="spec"><caption><span>Table 2</span>Findings, and how each is detected</caption><thead><tr><th>Finding</th><th>Meaning</th><th>How Unsnarl finds it</th></tr></thead><tbody>%s</tbody></table></section>
-<section class="sec"><h2>Evidence</h2><p class="body">Every run on this site was recorded on a QNX&nbsp;8.0 target and re-checked by a second implementation on the host.</p>%s
-<ul class="start">%s</ul><p class="more"><a href="runs.html">All %d recorded runs</a></p></section>""" % (
-            head, figure(fig), method_table(t), reports, proof, start, len(cells))),
-        "trace.html": ("Kernel trace mode · Unsnarl", '<section class="hero"><h1>Kernel trace mode</h1><p class="lede">Sampling looks at each thread every 20&nbsp;ms. The kernel trace records every state change, so a cycle made of microsecond waits has nowhere to hide.</p></section>' + trace_page(t, fig)),
-        "runs.html": ("Recorded runs · Unsnarl", """<section class="hero"><h1>Recorded runs</h1><p class="lede">Choose a run to replay it. The graph, findings and timeline are the recorded snapshots, not a mock-up.</p></section>%s
+        "index.html": ("Unsnarl for QNX 8.0", """<section class="hero">
+<h1>Find the IPC deadlock before it ships.</h1>
+<p class="lede">Unsnarl reads every thread&rsquo;s blocking state on a QNX 8.0 target, builds the wait-for graph and names deadlocks, priority inversions and lost replies. Every run on this site was recorded on a real QNX target and re-checked by a second implementation on the host.</p>
+%s</section>
+%s<section class="block"><h2>Start with these runs</h2><ul class="start">%s</ul>
+<p class="more"><a href="runs.html">See all %d recorded runs &rarr;</a></p></section>""" % (proof, ("""<section class="block"><h2>A send cycle that sampling cannot see</h2>
+<p class="sub">The same run, watched two ways. <a href="trace.html">Read how the kernel trace finds it &rarr;</a></p>%s</section>""" % vcards(t)) if t else "", start, len(cells))),
+        "trace.html": ("Kernel trace mode · Unsnarl", '<div class="page-h"><h1>Kernel trace mode</h1><p class="lede">Sampling sees what a thread is doing every 20&nbsp;ms. The kernel trace sees every state change, so a cycle made of microsecond waits cannot hide.</p></div>' + trace_page(t)),
+        "runs.html": ("Recorded runs · Unsnarl", """<div class="page-h"><h1>Every recorded run</h1><p class="lede">Choose a run to replay it. The graph, findings and timeline are the recorded snapshots, not a mock-up.</p>%s</div>
 <div class="tbl"><table class="runs"><thead><tr><th scope="col"><b>Scenario</b><span>What the lab or the system was doing</span></th>%s</tr></thead><tbody>
 %s
 </tbody></table></div>""" % (proof, heads, "\n".join(rows))),
-        "check.html": ("Verify · Unsnarl", """<section class="hero"><h1>How to check it yourself</h1><p class="lede">Nothing on this site needs to be taken on trust. Every page is rendered from recorded data, and one command recomputes every verdict.</p></section>
-<section class="sec"><h2>Re-verify a run</h2><p class="body">Each page is rendered from <code>docs/site/data/&lt;arch&gt;/&lt;run&gt;.ndjson.gz</code>. The host implementation recomputes every verdict from the raw thread table and compares it with what the target reported.</p>
-<pre><code>python3 host/unsnarl.py verify docs/site/data/x86_64/deadlock.ndjson.gz</code></pre></section>
-<section class="sec"><h2>Run the tests</h2><p class="body">The fixtures, the kernel trace test and four tamper drills (a forged verdict, a deleted finding, an edited thread table, a truncated record) all run on the host. No QNX target is needed.</p>
-<pre><code>make test</code></pre></section>
-<section class="sec"><h2>What a page shows</h2><p class="body">Every snapshot was verified. Long runs embed every Nth snapshot plus each change of verdict, to keep pages light. Each run page names its target under the verdict.</p></section>
-<section class="sec"><h2>Limits</h2><p class="body">Both targets are virtual machines; the Arm one is emulated, not a physical board. Sampling misses waits shorter than its interval. The kernel trace covers message passing but carries no priorities or mutex owners, so inversions and mutex deadlocks stay with the sampler. Reading other processes&rsquo; thread state needs root on the target.</p></section>"""),
+        "check.html": ("How to check · Unsnarl", """<div class="page-h"><h1>How to check it yourself</h1><p class="lede">Nothing on this site needs to be taken on trust. Every page is rendered from recorded data that you can re-verify with one command.</p></div>
+<section class="steps">
+<div><h3>Re-verify a run</h3><p>Each page is rendered from <code>docs/site/data/&lt;arch&gt;/&lt;run&gt;.ndjson.gz</code>. The host implementation recomputes every verdict from the raw thread table and compares it with what the target reported.</p>
+<pre><code>python3 host/unsnarl.py verify docs/site/data/x86_64/deadlock.ndjson.gz</code></pre></div>
+<div><h3>Run the test suite</h3><p>The fixtures, the kernel trace test and the tamper drills (forged verdict, deleted finding, edited thread table, truncated record) all run on the host, no QNX target needed.</p>
+<pre><code>make test</code></pre></div>
+<div><h3>What a page shows</h3><p>Every snapshot was verified. Long runs embed every Nth snapshot plus each change of verdict, to keep pages light. The header of each run names its target.</p></div>
+<div><h3>Limits</h3><p>Both targets are virtual machines; the Arm one is emulated, not a physical board. Sampling misses waits shorter than its interval. The kernel trace covers message passing but carries no priorities or mutex owners, so inversions and mutex deadlocks stay with the sampler.</p></div>
+</section>"""),
     }
     for f, (title, body) in pages.items():
         with open(os.path.join(SITE, f), "w", encoding="utf-8", newline="\n") as fo:
@@ -380,118 +248,107 @@ PAGE = """<!DOCTYPE html>
 <title>{{TITLE}}</title>
 <link rel="icon" href="mark.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{--paper:#FCFCFB;--ink:#101113;--ink-2:#3D4047;--ink-3:#6A6E76;--hair:rgba(16,17,19,.14);--hair-2:rgba(16,17,19,.28);
---crit:#C8102E;--warn:#A85300;--warn-bg:#FFF3E3;--ok:#0A6E45;
---sans:"Archivo","Arial Narrow",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;--ease:cubic-bezier(.2,0,0,1)}
+:root{--bg:#F5F6F8;--surface:#fff;--sunk:#EEF0F3;--ink:#0E1524;--ink-2:#3B4658;--ink-3:#5E6979;--rule:#E1E4E9;--rule-2:#CDD2DA;
+--accent:#0070A8;--accent-bg:#E8F2F8;--crit:#C21F33;--warn:#965800;--warn-bg:#FBF1E1;--ok:#08734F;
+--sans:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;--ease:cubic-bezier(.2,0,0,1)}
 *{box-sizing:border-box}html{color-scheme:light}
-html,body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.55 var(--sans);font-stretch:100%;-webkit-font-smoothing:antialiased}
-::selection{background:#FFE2B8}
-a{color:var(--ink);text-decoration-color:var(--hair-2);text-underline-offset:3px;transition:text-decoration-color 150ms var(--ease)}
-@media (hover:hover){a:hover{text-decoration-color:var(--ink)}}
-:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.wrap{max-width:1180px;margin:0 auto;padding:0 32px}
-.num{font-family:var(--mono);font-size:.92em;font-variant-numeric:tabular-nums}
-header{border-bottom:1px solid var(--ink);background:var(--paper);position:sticky;top:0;z-index:2}
-header .wrap{display:flex;align-items:stretch;gap:12px;height:52px}
-.brand{display:flex;align-items:center;gap:10px;font:700 18px/1 var(--sans);font-stretch:85%;letter-spacing:-.01em;text-decoration:none;color:var(--ink)}
-.brand svg{width:34px;height:17px;color:var(--ink)}.brand small{font:400 13px/1 var(--mono);color:var(--ink-3);letter-spacing:0}
-header nav{margin-left:auto;display:flex}
-header nav a{display:flex;align-items:center;padding:0 14px;font:500 14px/1 var(--sans);color:var(--ink-3);text-decoration:none;border-left:1px solid var(--hair)}
-header nav a:last-child{border-right:1px solid var(--hair)}
-@media (hover:hover){header nav a:hover{color:var(--ink);background:rgba(16,17,19,.04)}}
-header nav a[aria-current=page]{color:var(--paper);background:var(--ink)}
-.hero{padding:64px 0 8px}
-h1{font:650 clamp(36px,5.2vw,68px)/1.02 var(--sans);font-stretch:78%;letter-spacing:0;margin:0 0 20px;max-width:18ch;text-wrap:balance}
-.lede{max-width:60ch;color:var(--ink-2);font-size:18px;margin:0;text-wrap:pretty}
-h2{font:650 26px/1.15 var(--sans);font-stretch:80%;letter-spacing:-.005em;margin:0 0 12px}
-.sec{padding:40px 0 8px;border-top:1px solid var(--ink);margin-top:48px}
-.sec>h2{display:flex;align-items:baseline;gap:12px}
-.body{max-width:66ch;color:var(--ink-2);margin:0 0 20px;text-wrap:pretty}
-figure{margin:36px 0 0}
-.fig-scroll{overflow-x:auto}.swipe{display:none;font-size:13px;color:var(--ink-3);margin:0 0 8px}
-svg.fig{display:block;width:100%;min-width:760px;height:auto}
-svg.fig .lab{font:500 13px var(--sans);fill:var(--ink-2)}
-svg.fig .num{font:400 11.5px var(--mono);fill:var(--ink-3)}
-svg.fig .note{font:400 12.5px var(--mono);fill:var(--ink)}
-svg.fig .hot{font:500 13px var(--mono);fill:var(--crit)}
-svg.fig .tick{stroke:var(--ink);stroke-opacity:.22;stroke-width:1}
-svg.fig .lane{stroke:var(--hair);stroke-width:1}
-svg.fig .axis{stroke:var(--ink);stroke-width:1}
-svg.fig .m{stroke:var(--ink);stroke-width:1.4;stroke-opacity:.55}
-svg.fig .mc{stroke:var(--warn);stroke-width:2}
-svg.fig .lead{fill:none;stroke:var(--warn);stroke-width:1;stroke-dasharray:2 3}
-svg.fig .bar{fill:var(--warn)}
-svg.fig .both{fill:var(--crit);fill-opacity:.14;stroke:var(--crit);stroke-width:1}
-figcaption,caption{font-size:14px;color:var(--ink-2);text-align:left;max-width:90ch;margin:14px 0 0;caption-side:top}
-figcaption span,caption span{font:500 12.5px var(--mono);color:var(--ink);margin-right:10px}
-caption{margin:0 0 10px}
-.f1{border-top:1px solid var(--ink);padding-top:24px}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+::selection{background:var(--accent-bg)}
+a{color:var(--accent);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 32px}
+.num{font-variant-numeric:tabular-nums}
+header{background:var(--surface);border-bottom:1px solid var(--rule);position:sticky;top:0;z-index:2}
+header .wrap{display:flex;align-items:center;gap:12px;height:56px}
+.brand{display:flex;align-items:center;gap:10px;font:600 17px/1 var(--sans);letter-spacing:-.01em;text-decoration:none;color:var(--ink)}
+.brand svg{width:36px;height:18px;color:var(--accent)}.brand small{font:400 13px/1 var(--sans);color:var(--ink-3)}
+header nav{margin-left:auto;display:flex;gap:4px}
+header nav a{font:500 14px/1 var(--sans);color:var(--ink-2);text-decoration:none;padding:9px 12px;border-radius:8px;transition:background-color 150ms var(--ease)}
+@media (hover:hover){header nav a:hover{background:var(--sunk);color:var(--ink)}}
+header nav a[aria-current=page]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent);border-radius:0;background:none}
+header nav{align-self:stretch;align-items:stretch}header nav a{display:flex;align-items:center}
+.page-h{padding:56px 0 28px}.page-h .lede{margin-bottom:0}.page-h .proof{margin-top:24px}
+.block{margin:0 0 56px}.block .sub{color:var(--ink-2);margin:0 0 4px}.block .vs{margin-top:20px}
+.start{list-style:none;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.start a{display:flex;flex-direction:column;gap:4px;padding:18px 20px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;text-decoration:none;color:var(--ink);transition:border-color 150ms var(--ease)}
+@media (hover:hover){.start a:hover{border-color:var(--ink-3)}}
+.start b{font:600 16px/1.3 var(--sans)}.start span{font-size:14px;color:var(--ink-2)}
+.more{margin:16px 0 0;font-weight:500}
+.steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:0 0 72px}
+.steps>div{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:24px}
+.steps h3{font:600 16px/1.3 var(--sans);margin:0 0 8px}.steps p{margin:0;color:var(--ink-2);font-size:15px}
+.flow{list-style:none;counter-reset:f;margin:20px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.flow li{counter-increment:f;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:6px}
+.flow b{font:600 15px/1.3 var(--sans)}.flow b::before{content:counter(f) ". ";color:var(--ink-3);font-weight:500}
+.flow span{font-size:14px;color:var(--ink-2)}
+.note{color:var(--ink-2);font-size:15px;max-width:70ch;margin:16px 0 0}
+pre{margin:14px 0 0;padding:12px 14px;background:var(--sunk);border-radius:8px;overflow-x:auto}pre code{background:none;padding:0}
+.hero{padding:72px 0 40px}
+h1{font:600 clamp(32px,4.4vw,48px)/1.1 var(--sans);letter-spacing:-.025em;margin:0 0 16px;max-width:22ch;text-wrap:balance}
+.lede{max-width:62ch;color:var(--ink-2);font-size:18px;margin:0;text-wrap:pretty}
+.proof{display:flex;flex-wrap:wrap;gap:8px 28px;margin:28px 0 0;padding:16px 0 0;border-top:1px solid var(--rule);font-size:15px;color:var(--ink-2)}
+.proof b{font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}
+.proof .okt b{color:var(--ok)}
+h2{font:600 clamp(24px,2.6vw,30px)/1.2 var(--sans);letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+section{scroll-margin-top:72px}
+.trace{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:32px 40px;margin:0 0 72px}
+.trace .lede{font-size:16px}
+.vs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:28px 0 24px}
+.vcard{display:flex;flex-direction:column;gap:4px;border:1px solid var(--rule-2);border-radius:10px;padding:20px 22px;text-decoration:none;color:var(--ink);transition:border-color 150ms var(--ease)}
+.vcard.hit{border-color:#E4BF84;background:var(--warn-bg)}
+@media (hover:hover){.vcard:hover{border-color:var(--ink-3)}.vcard.hit:hover{border-color:var(--warn)}}
+.vcard .how{font:500 14px/1.3 var(--sans);color:var(--ink-3)}
+.vcard b{font:600 32px/1.15 var(--sans);letter-spacing:-.02em;margin:2px 0 4px}
+.vcard .said{font-size:15px;color:var(--ink-2)}
+.vcard .go{margin-top:12px;font:500 14px var(--sans);color:var(--accent)}
+.okt{color:var(--ok)}.warnt{color:var(--warn)}.critt{color:var(--crit)}
+.why{max-width:70ch;color:var(--ink-2);font-size:15px;margin:0 0 8px}
 .tbl{overflow-x:auto}
-table.spec{width:100%;border-collapse:collapse;margin:32px 0 0;font-size:15px}
-table.spec th,table.spec td{text-align:left;vertical-align:top;padding:12px 18px 12px 0;border-bottom:1px solid var(--hair)}
-table.spec thead th{font:500 13px/1.3 var(--sans);color:var(--ink-3);border-bottom:1px solid var(--ink);white-space:nowrap}
-table.spec tbody th{font-weight:600;white-space:nowrap}
-table.spec td{color:var(--ink-2)}
-table.spec b{font-weight:650;font-stretch:85%;font-size:17px}
-table.spec tr.hl td,table.spec tr.hl th{background:var(--warn-bg)}
-table.spec tr.hl td:first-child{box-shadow:inset 3px 0 0 var(--warn)}
-table.spec td:first-child{padding-left:12px}
-table.spec thead th:first-child{padding-left:12px}
-table.edges td{font:400 14px var(--mono);white-space:nowrap}
+table.edges{width:100%;border-collapse:collapse;font-size:14px;margin:4px 0 0}
+table.edges th{font:500 13px/1.3 var(--sans);color:var(--ink-3);text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid var(--rule-2);white-space:nowrap}
+table.edges td{font:400 14px/1.4 var(--mono);padding:10px 16px 10px 0;border-bottom:1px solid var(--rule);white-space:nowrap;color:var(--ink-2)}
 table.edges .r{text-align:right}
 table.edges tr.cyc td{color:var(--ink);font-weight:500}
-.tagc{font:500 12px/1 var(--sans);color:var(--warn);border:1px solid currentColor;padding:2px 6px;margin-left:8px}
-.okt{color:var(--ok)}.warnt{color:var(--warn)}.critt{color:var(--crit)}
-dl.proof{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:24px 0 0;border-top:1px solid var(--ink);border-bottom:1px solid var(--hair)}
-dl.proof div{padding:14px 18px 16px 0}dl.proof div+div{padding-left:18px;border-left:1px solid var(--hair)}
-dl.proof dt{font-size:13px;color:var(--ink-3)}dl.proof dd{margin:4px 0 0;font:500 22px/1.2 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-.start{list-style:none;margin:32px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--hair)}
-.start li{border-bottom:1px solid var(--hair)}.start li:nth-child(odd){border-right:1px solid var(--hair)}
-.start a{display:grid;grid-template-columns:1fr auto;gap:2px 16px;padding:18px 20px 18px 0;text-decoration:none;color:var(--ink);transition:background-color 150ms var(--ease)}
-.start li:nth-child(even) a{padding-left:20px}
-@media (hover:hover){.start a:hover{background:rgba(16,17,19,.035)}}
-.start b{font:650 18px/1.25 var(--sans);font-stretch:85%}.start span{grid-column:1;font-size:14.5px;color:var(--ink-2)}
-.start i{grid-row:1;grid-column:2;font:400 12.5px var(--mono);font-style:normal;color:var(--ink-3)}
-.more{margin:20px 0 0;font-weight:600}
-.steps{margin:20px 0 0;padding:0 0 0 22px;max-width:70ch;color:var(--ink-2)}.steps li{padding:6px 0 6px 6px}.steps b{color:var(--ink)}
-pre{margin:16px 0 20px;padding:14px 16px;background:#F1F1EF;border-left:3px solid var(--ink);overflow-x:auto;max-width:80ch}
-code{font:400 .875em var(--mono);color:var(--ink)}p code,li code,caption code,figcaption code{background:#F1F1EF;padding:1px 4px}
-table.runs{width:100%;border-collapse:collapse;margin:32px 0 72px;border-top:1px solid var(--ink)}
-table.runs thead th{text-align:left;font-weight:400;padding:14px 20px 14px 0;vertical-align:bottom;border-bottom:1px solid var(--ink)}
+.tagc{font:500 12px/1 var(--sans);color:var(--warn);background:var(--warn-bg);padding:3px 7px;border-radius:5px;margin-left:8px;vertical-align:1px}
+.runs-h p{color:var(--ink-2);max-width:62ch;margin:0 0 20px}
+table.runs{width:100%;border-collapse:collapse;margin:0 0 64px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+table.runs thead th{text-align:left;font-weight:400;padding:16px 20px;vertical-align:bottom;border-bottom:1px solid var(--rule-2);background:var(--surface)}
 table.runs th b{display:block;font:600 15px/1.3 var(--sans)}table.runs th span{display:block;font:400 13px/1.45 var(--sans);color:var(--ink-3);margin-top:2px}
-table.runs tbody th{width:30%;padding:18px 20px 18px 0;text-align:left;vertical-align:top;border-bottom:1px solid var(--hair)}
-table.runs tbody th b{font:650 17px/1.25 var(--sans);font-stretch:85%}
-table.runs td{border-bottom:1px solid var(--hair);border-left:1px solid var(--hair);padding:0;vertical-align:top;width:35%}
+table.runs tbody th{width:30%;padding:18px 20px;text-align:left;vertical-align:top;border-top:1px solid var(--rule)}
+table.runs tbody th b{font-size:15px}
+table.runs td{border-top:1px solid var(--rule);border-left:1px solid var(--rule);padding:0;vertical-align:top;width:35%}
 td.na{color:var(--ink-3);font-size:14px;padding:18px 20px}
 a.run{display:flex;flex-direction:column;gap:8px;padding:18px 20px;text-decoration:none;color:var(--ink);height:100%;transition:background-color 150ms var(--ease)}
-@media (hover:hover){a.run:hover{background:rgba(16,17,19,.035)}}
-a.run:focus-visible{outline-offset:-2px}
-.v{font:650 18px/1.2 var(--sans);font-stretch:85%}.v.crit{color:var(--crit)}.v.warn{color:var(--warn)}.v.ok{color:var(--ok)}
-.bar{display:flex;gap:1px;height:8px}.bar i{min-width:3px}
-.bar i.crit{background:var(--crit)}.bar i.warn{background:#E8A65A}.bar i.ok{background:#A9D3BF}
-.first{font-size:14.5px;color:var(--ink-2)}
-.meta{font:400 12.5px/1.5 var(--mono);color:var(--ink-3)}
-footer{border-top:1px solid var(--ink);margin-top:72px;padding:20px 0 48px;color:var(--ink-3);font:400 12.5px var(--mono)}
-@media (max-width:860px){.start{grid-template-columns:minmax(0,1fr)}.start li:nth-child(odd){border-right:0}.start li:nth-child(even) a{padding-left:0}
-dl.proof{grid-template-columns:repeat(2,minmax(0,1fr))}dl.proof div:nth-child(3){border-left:0;padding-left:0}dl.proof div:nth-child(n+3){border-top:1px solid var(--hair)}}
-@media (max-width:760px){.wrap{padding:0 16px}.hero{padding:40px 0 28px}header nav a{padding:0 10px;font-size:13px}.brand small{display:none}
-header nav{overflow-x:auto;scrollbar-width:none}header nav a{white-space:nowrap}
+@media (hover:hover){a.run:hover{background:#F7F9FB}}
+a.run:focus-visible{outline-offset:-2px;border-radius:0}
+.v{font:600 16px/1.2 var(--sans)}.v.crit{color:var(--crit)}.v.warn{color:var(--warn)}.v.ok{color:var(--ok)}
+.bar{display:flex;gap:2px;height:6px}.bar i{border-radius:2px;min-width:3px}
+.bar i.crit{background:var(--crit)}.bar i.warn{background:#E9B663}.bar i.ok{background:#BFE3D3}
+.first{font-size:14px;color:var(--ink-2)}
+.meta{font-size:13px;color:var(--ink-3)}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px;margin:0 0 72px;padding-top:28px;border-top:1px solid var(--rule)}
+.notes h3{font:600 15px/1.3 var(--sans);margin:0 0 6px}
+.notes p{margin:0;font-size:15px;color:var(--ink-2);text-wrap:pretty}
+code{font:400 .875em var(--mono);background:var(--sunk);padding:1px 5px;border-radius:4px;color:var(--ink)}
+footer{border-top:1px solid var(--rule);padding:24px 0 48px;color:var(--ink-3);font-size:13px}
+@media (max-width:1000px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:860px){.flow{grid-template-columns:minmax(0,1fr)}.start,.steps{grid-template-columns:minmax(0,1fr)}.notes{grid-template-columns:minmax(0,1fr);gap:24px}.vs{grid-template-columns:minmax(0,1fr)}.trace{padding:24px 20px}}
+@media (max-width:760px){.wrap{padding:0 16px}.hero{padding:44px 0 28px}header nav a{padding:8px}
 table.runs,table.runs tbody,table.runs tr,table.runs th,table.runs td{display:block;width:auto}
-table.runs thead{display:none}table.runs tbody th{width:auto;border-bottom:0;padding-bottom:4px}table.runs td{border-left:0}
-table.runs tbody tr{border-bottom:1px solid var(--ink)}
-table.runs td::before{display:block;padding:12px 0 0;font:500 12.5px var(--mono);color:var(--ink-3)}a.run{padding-left:0;padding-right:0}
-table.runs td:nth-of-type(1)::before{content:"x86_64"}table.runs td:nth-of-type(2)::before{content:"aarch64le"}
-table.spec{font-size:14px}.swipe{display:block}svg.fig{min-width:900px}}
+table.runs thead{display:none}table.runs tbody th{width:auto}.brand small{display:none}header nav a{white-space:nowrap}header nav{overflow-x:auto;scrollbar-width:none}table.runs tbody tr{border-top:1px solid var(--rule-2)}table.runs tbody tr:first-child{border-top:0}
+table.runs tbody th{border-top:0;padding-bottom:6px}table.runs td{border-left:0}
+table.runs td::before{display:block;padding:12px 20px 0;font:500 13px var(--sans);color:var(--ink-3)}
+table.runs td:nth-of-type(1)::before{content:"x86_64"}table.runs td:nth-of-type(2)::before{content:"aarch64le"}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-<header><div class="wrap"><a class="brand" href="index.html">{{MARK}}<span>unsnarl</span><small>QNX 8.0</small></a>
+<header><div class="wrap"><a class="brand" href="index.html">{{MARK}}<span>unsnarl</span><small>for QNX 8.0</small></a>
 <nav aria-label="Site">{{NAV}}</nav></div></header>
 <main class="wrap">
 {{BODY}}
 </main>
-<footer><div class="wrap">Unsnarl · MIT licence · every figure and table here is generated from target evidence by scripts/build_site.py</div></footer>
+<footer><div class="wrap">Unsnarl · MIT licence · generated from target evidence by <code>scripts/build_site.py</code></div></footer>
 </body></html>
 """
 

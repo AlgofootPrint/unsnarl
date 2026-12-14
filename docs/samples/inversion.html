@@ -6,21 +6,21 @@
 <title>Unsnarl · QNX wait-for graph</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230B1220'/%3E%3Cpath d='M4 21 C9 21 10 21 12 17 C14 12 20 11 20 15.5 C20 20 13.5 20 14.5 15.5 C15.5 12 21 21 28 21' fill='none' stroke='%233FD2FF' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* Unsnarl dashboard. "Operate" surface: a precise instrument, data first.
    One family (IBM Plex Sans), Plex Mono only for real data; one accent;
    status colours at >= 4.5:1 on white; flat panels, one hairline each. */
 :root{
-  --bg:#FCFCFB; --surface:#FCFCFB; --sunk:#F1F1EF;
-  --ink:#101113; --ink-2:#3D4047; --ink-3:#6A6E76; --rule:rgba(16,17,19,.14); --rule-2:rgba(16,17,19,.28);
-  --accent:#101113; --accent-bg:rgba(16,17,19,.06);
-  --crit:#C8102E; --crit-bg:#FDECEE; --warn:#A85300; --warn-bg:#FFF3E3;
-  --ok:#0A6E45; --ok-bg:#E5F3EC; --info:#3D4047; --info-bg:#EFEFED;
-  --sans:"Archivo", "Arial Narrow", system-ui, sans-serif;
+  --bg:#F5F6F8; --surface:#FFFFFF; --sunk:#EEF0F3;
+  --ink:#0E1524; --ink-2:#3B4658; --ink-3:#5E6979; --rule:#E1E4E9; --rule-2:#CDD2DA;
+  --accent:#0070A8; --accent-bg:#E8F2F8;
+  --crit:#C21F33; --crit-bg:#FCEDEF; --warn:#965800; --warn-bg:#FBF1E1;
+  --ok:#08734F; --ok-bg:#E6F4EE; --info:#3550C0; --info-bg:#ECEFFB;
+  --sans:"IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono:"IBM Plex Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --ease:cubic-bezier(.2,0,0,1); --t:150ms;
-  --head:52px; --r:0px;
+  --head:56px; --r:12px;
 }
 *{box-sizing:border-box}
 html{color-scheme:light}
@@ -162,42 +162,6 @@ tr.w td{color:var(--warn)} tr.d td{color:var(--crit)}
 footer{padding:16px 0 40px;color:var(--ink-3);font:400 13px/1.6 var(--sans)}
 footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
 
-
-/* datasheet language, shared with the site */
-header.top{border-bottom:1px solid var(--ink)}
-.brand{font:700 18px/1 var(--sans);font-stretch:85%}
-.brand small{font:400 13px/1 var(--mono)}
-nav.site a{border-left:1px solid var(--rule);color:var(--ink-3)}
-nav.site a:last-child{border-right:1px solid var(--rule)}
-nav.site a[aria-current=page]{color:var(--bg);background:var(--ink);box-shadow:none}
-.verdict h1{font:650 clamp(44px,5.6vw,76px)/1 var(--sans);font-stretch:78%;letter-spacing:0}
-.where{font-family:var(--mono);font-size:12.5px}
-.stats{border:0;border-top:1px solid var(--ink);border-bottom:1px solid var(--rule);background:none}
-.stat{padding:10px 22px 12px 0}.stat+.stat{padding-left:22px}
-.stat dd{font:500 26px/1.1 var(--mono);letter-spacing:-.02em}
-.panel{border:0;border-top:1px solid var(--ink);background:none;padding-left:0;padding-right:0}
-.timeline.panel{background:var(--bg);border-bottom:1px solid var(--rule);padding:12px 0}
-.tick{border-radius:0}
-.tick.cur{outline:2px solid var(--ink);outline-offset:1px}
-.btn{border-radius:0;border-color:var(--rule-2)}
-.btn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
-.panel-h h2{font:650 20px/1.2 var(--sans);font-stretch:82%}
-main .grid{gap:40px}
-.tabs{border-bottom:1px solid var(--ink)}
-.tabs [role=tab]{border-radius:0;font-weight:500;border-bottom-width:3px}
-.tabs [role=tab][aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
-.f{border-radius:0;margin:0}.f button{padding:12px 10px 12px 0}
-.f.sel{background:var(--accent-bg);box-shadow:inset 3px 0 0 var(--ink)}.f.sel button{padding-left:12px}
-.f .k{font:650 16px/1.3 var(--sans);font-stretch:85%}
-.tag{border-radius:0;background:none!important;border:1px solid currentColor;font:500 11.5px/1 var(--mono);padding:3px 5px}
-.f .ch b{color:var(--ink)}
-.empty strong{font:650 20px/1.2 var(--sans);font-stretch:85%}
-th{font-family:var(--sans)}
-.legend{font-family:var(--sans)}
-.pnode text.pn{font:650 14.5px var(--sans);font-stretch:88%}
-.pnode.hl rect.box{stroke:var(--ink);stroke-width:1.6}
-code{background:var(--sunk);border-radius:0}
-footer{border-top:1px solid var(--ink);margin-top:40px;font-family:var(--mono);font-size:12.5px}
 @media (max-width:1060px){
   #mode{display:none}
   main .grid{grid-template-columns:minmax(0,1fr)}
@@ -212,7 +176,6 @@ footer{border-top:1px solid var(--ink);margin-top:40px;font-family:var(--mono);f
   .brand small{display:none}
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .stat:nth-child(3){border-left:0}
-  .stat:nth-child(odd){padding-left:0}
   .stat:nth-child(n+3){border-top:1px solid var(--rule)}
   .panel{padding-left:16px;padding-right:16px}
   .timeline.panel{padding:12px 14px}
@@ -314,7 +277,7 @@ footer{border-top:1px solid var(--ink);margin-top:40px;font-family:var(--mono);f
  * except the dashes along live waits. */
 </script>
 <script>
-const DATA = {"label": "inversion \u00b7 synthetic fixture", "target": "synthetic fixture, not a capture", "frames": [{"n": 1, "ts_ns": 0, "source": "fixture", "capture_us": 0, "threads": [{"pid": 4101, "tid": 1, "name": "knot-ui", "prio": 40, "rprio": 40, "state": "REPLY", "on_pid": 4103, "on_tid": 0, "on_chid": 1}, {"pid": 4103, "tid": 1, "name": "knot-fusion", "prio": 10, "rprio": 10, "state": "READY", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 1, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 2, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 3, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "SIGWAIT", "on_pid": 0, "on_tid": 0, "on_chid": 0}], "report": {"verdict": "INVERSION", "waiting": 1, "deadlocked": 0, "findings": [{"kind": "INVERSION", "sev": 3, "chain": [[4101, 1], [4103, 1]], "dur_ms": 0, "wprio": 40, "rootprio": 10, "detail": "knot-ui (prio 40) waits on knot-fusion running at prio 10: priority was not inherited"}], "send_edges": [{"from": 4101, "to": 4103, "from_name": "knot-ui", "to_name": "knot-fusion", "seen": 1, "first_ns": 0, "last_ns": 0}]}, "paths": {"4101/1": [[4101, 1], [4103, 1]]}, "verified": true, "ranks": {"knot-ui": 0, "knot-planner": 1, "knot-fusion": 2, "knot-lidar": 3, "knot-logger": 4}}], "verified": 1, "total": 1, "generated": "2026-12-14 11:26:33"};
+const DATA = {"label": "inversion \u00b7 synthetic fixture", "target": "synthetic fixture, not a capture", "frames": [{"n": 1, "ts_ns": 0, "source": "fixture", "capture_us": 0, "threads": [{"pid": 4101, "tid": 1, "name": "knot-ui", "prio": 40, "rprio": 40, "state": "REPLY", "on_pid": 4103, "on_tid": 0, "on_chid": 1}, {"pid": 4103, "tid": 1, "name": "knot-fusion", "prio": 10, "rprio": 10, "state": "READY", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 1, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 2, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "RUNNING", "on_pid": 0, "on_tid": 0, "on_chid": 0}, {"pid": 4106, "tid": 3, "name": "knot-hog", "prio": 25, "rprio": 25, "state": "SIGWAIT", "on_pid": 0, "on_tid": 0, "on_chid": 0}], "report": {"verdict": "INVERSION", "waiting": 1, "deadlocked": 0, "findings": [{"kind": "INVERSION", "sev": 3, "chain": [[4101, 1], [4103, 1]], "dur_ms": 0, "wprio": 40, "rootprio": 10, "detail": "knot-ui (prio 40) waits on knot-fusion running at prio 10: priority was not inherited"}], "send_edges": [{"from": 4101, "to": 4103, "from_name": "knot-ui", "to_name": "knot-fusion", "seen": 1, "first_ns": 0, "last_ns": 0}]}, "paths": {"4101/1": [[4101, 1], [4103, 1]]}, "verified": true, "ranks": {"knot-ui": 0, "knot-planner": 1, "knot-fusion": 2, "knot-lidar": 3, "knot-logger": 4}}], "verified": 1, "total": 1, "generated": "2026-12-14 11:19:37"};
 const LIVE = false;
 const COPY = {
   OK:{w:"Unsnarled", l:"Every wait resolves to a thread that can run. No cycles, no inversions."},
@@ -323,7 +286,7 @@ const COPY = {
   INVERSION:{w:"Inversion", l:"A high-priority thread is waiting on lower-priority work that is not running. Priority was not inherited."},
   DEADLOCK:{w:"Deadlocked", l:"A set of threads are waiting on each other. None of them can ever run again."}
 };
-const C = {crit:"#C8102E", warn:"#A85300", ok:"#0A6E45", idle:"#8D9097", ink:"#3D4047", hist:"#B9BBBF", cyan:"#101113"};
+const C = {crit:"#C21F33", warn:"#965800", ok:"#08734F", idle:"#8C95A3", ink:"#56627A", hist:"#AEB6C2", cyan:"#0070A8"};
 const STATE_COLOR = {RUNNING:C.ok,READY:C.ok,RECEIVE:C.idle,SEND:C.warn,REPLY:C.warn,MUTEX:C.warn,JOIN:C.warn,
   CONDVAR:C.idle,SEM:C.idle,NANOSLEEP:C.idle,SIGWAIT:C.idle};
 let frames = DATA ? DATA.frames : [], cur = frames.length - 1, follow = true, sel = null;
@@ -463,7 +426,7 @@ function drawGraph(fr){
   for(const p of pm.values()){
     const b = pos.get(p.pid), dead = p.threads.some(t=>inCycle.has(key(t.pid,t.tid)));
     const rk = (fr.ranks||{})[p.name];
-    out += `<g class="pnode${dead?" dead":""}${hlProc(p.pid)?" hl":""}"><rect class="box" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="2"/><rect class="ring" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="2" style="transform-box:fill-box;transform-origin:center"/>`;
+    out += `<g class="pnode${dead?" dead":""}${hlProc(p.pid)?" hl":""}"><rect class="box" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10"/><rect class="ring" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="10" style="transform-box:fill-box;transform-origin:center"/>`;
     out += `<text class="pn" x="${b.x+14}" y="${b.y+22}">${esc(p.name)}</text><text class="pid" x="${b.x+14}" y="${b.y+37}">pid ${p.pid}</text>`;
     if(rk!==undefined) out += `<text class="rank" x="${b.x+b.w-14}" y="${b.y+22}" text-anchor="end">rank ${rk}</text>`;
     p.threads.forEach((t,i)=>{
