@@ -149,37 +149,6 @@ def trace_html(cells):
     return {"n_ok": n_ok, "t_cyc": t_cyc, "trc": trc, "rows": rows}
 
 
-def vcards(t, prefix=""):
-    return """<div class="vs">
-<a class="vcard" href="%sx86_64/flash.sampled.html"><span class="how">Sampling every 20&nbsp;ms</span><b class="okt">OK</b>
-<span class="said">All <span class="num">%s</span> snapshots. The cycle is never seen.</span><span class="go">Replay the sampled run &rarr;</span></a>
-<a class="vcard hit" href="%sx86_64/flash.trace.html"><span class="how">Kernel trace, 5&nbsp;s</span><b class="warnt">Latent cycle</b>
-<span class="said">Found <span class="num">%.2f</span>&nbsp;s into the trace. C and Python agree on <span class="num">%d/%d</span> snapshots.</span><span class="go">Replay the trace &rarr;</span></a>
-</div>""" % (prefix, format(t["n_ok"], ","), prefix, t["t_cyc"] if t["t_cyc"] is not None else -1, t["trc"]["verified"], t["trc"]["total"])
-
-
-def trace_page(t):
-    if not t:
-        return "<p>No kernel trace evidence in this build.</p>"
-    return """<section class="trace">
-<h2>A send cycle that sampling cannot see</h2>
-<p class="lede">In the <code>flash</code> scenario no server does any work, so every wait lasts microseconds. The send cycle is there all the same: the logger calls the planner while the planner calls the logger. Both methods below watched the same run.</p>
-%s
-<p class="why">The trace comes from QNX&rsquo;s instrumented kernel (<code>tracelogger</code>), which records every thread state change. It also says why sampling missed it: each wait in the cycle was caught by a 20&nbsp;ms sampler with odds well under one.</p>
-<div class="tbl"><table class="edges"><thead><tr><th>Send edge</th><th class="r">Waits in 5&nbsp;s</th><th class="r">Duration</th><th class="r">Expected catches at 20&nbsp;ms</th></tr></thead><tbody>%s</tbody></table></div>
-</section>
-<section class="block"><h2>How it works</h2>
-<ol class="flow">
-<li><b>Record</b><span>On the target, <code>tracelogger -n 0 -s 5</code> captures every kernel event from QNX&rsquo;s instrumented kernel for five seconds.</span></li>
-<li><b>Decode</b><span>On the host, <code>traceprinter</code> turns the capture into text. Events come from per-CPU buffers, so Unsnarl sorts them by timestamp.</span></li>
-<li><b>Rebuild</b><span>Each send, reply and state change updates a model of every thread. One snapshot is written at each change, in the sampler&rsquo;s own format.</span></li>
-<li><b>Judge twice</b><span>The C analyser and the Python one each judge every snapshot on their own. They must agree.</span></li>
-</ol>
-<pre><code>python3 host/unsnarl.py trace flash.kev -p knot- -i 20</code></pre>
-<p class="note">The trace carries no thread priorities and no mutex owners, so trace mode judges message passing only. Priority inversions and mutex deadlocks stay with the sampler.</p>
-</section>""" % (vcards(t), t["rows"])
-
-
 def proof_line(total_v, total_n, nruns):
     return ('<p class="proofline"><b>%s of %s</b> recorded snapshots re-checked identically by a second, independent '
             'implementation, across <b>%d runs</b> on x86_64 and Arm. <a href="check.html">Check it yourself</a></p>'
@@ -199,83 +168,232 @@ def tile_text(arch, run, s):
         return "Flagged at %.1f&nbsp;s, once the reply was 2&nbsp;s overdue." % f["LOST_REPLY"]
     if run == "mutex" and "DEADLOCK" in f:
         return "Locked from the first snapshot; both owners named."
+    if run == "latent.trace" and "LATENT_CYCLE" in f:
+        return "Loop found %.2f&nbsp;s into the kernel trace." % f["LATENT_CYCLE"]
+    if "LATENT_CYCLE" in f and "DEADLOCK" not in f:
+        return "Loop seen at %.1f&nbsp;s. Nothing locked up, so it is a warning." % f["LATENT_CYCLE"]
+    c = s["counts"]
+    if c.get("INCOMPLETE") and len(c) <= 2 and c.get("OK", 0) + c["INCOMPLETE"] == n:
+        return ("Clean, except %d snapshots where a lock owner could not be read. Those are marked incomplete, not OK."
+                % c["INCOMPLETE"])
+    if c.get("OK") == n:
+        return "Clean in all %s snapshots%s." % (format(n, ","), ": the loop was never seen" if run == "flash.sampled" else "")
     return "%s snapshots." % format(n, ",")
 
 
-TILES = [("x86_64", "deadlock", "Two programs waiting on each other"),
-         ("x86_64", "inversion", "Urgent work stuck behind slow work"),
-         ("x86_64", "flash.trace", "A loop too fast to sample"),
-         ("x86_64", "lostreply", "A server that never answers"),
-         ("x86_64", "mixed", "The same bug, hidden in a whole system"),
-         ("aarch64le", "deadlock", "The same deadlock, on Arm")]
+PLAIN = {  # run -> (plain title, technical name)
+    "deadlock": ("Two programs waiting on each other", "Send-cycle deadlock"),
+    "latent": ("A loop that has not frozen yet", "Latent send cycle"),
+    "inversion": ("Urgent work stuck behind slow work", "Priority inversion"),
+    "inherit": ("The same load, handled correctly", "Priority inheritance, for contrast"),
+    "lostreply": ("A server that never answers", "Lost reply"),
+    "mutex": ("Two threads taking locks in opposite order", "Mutex lock-order deadlock"),
+    "healthy": ("Everything working as it should", "Healthy pipeline"),
+    "system": ("A whole QNX system, nothing planted", "Whole system, unscoped"),
+    "mixed": ("The deadlock, hidden in a whole system", "Deadlock among system threads"),
+    "flash.sampled": ("A microsecond loop, checked every 20 ms", "Sampled"),
+    "flash.trace": ("The same loop, read from the kernel trace", "Kernel trace"),
+    "latent.trace": ("The ordinary loop, read from the kernel trace", "Kernel trace"),
+}
+GROUPS = [("Problems Unsnarl catches", "Each lab scenario plants one kind of bug on purpose.", ["deadlock", "latent", "inversion", "lostreply", "mutex"]),
+          ("Real systems", "Every process on the target, not just the lab.", ["system", "mixed"]),
+          ("Healthy, for contrast", "Runs that should come back clean, and do.", ["healthy", "inherit"]),
+          ("Kernel trace", "The same scenario watched by sampling and by the kernel trace.", ["flash.sampled", "flash.trace", "latent.trace"])]
+TILES = [("x86_64", "deadlock"), ("x86_64", "inversion"), ("x86_64", "flash.trace"),
+         ("x86_64", "lostreply"), ("x86_64", "mixed"), ("aarch64le", "deadlock")]
 DEMOS = [("x86_64/deadlock.html", "Deadlock", "Send-cycle deadlock · x86_64"),
          ("x86_64/inversion.html", "Inversion", "Priority inversion · x86_64"),
          ("x86_64/flash.trace.html", "Kernel trace", "Microsecond cycle, from the kernel trace · x86_64"),
          ("x86_64/lostreply.html", "Lost reply", "Lost reply · x86_64")]
+REPLAY_ICON = ('<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" '
+               'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>')
 
 
-def overview_html(cells, proof):
-    tiles = []
-    for arch, run, head in TILES:
-        s = cells.get((arch, run))
-        if not s:
-            continue
-        tiles.append('<a class="tile" href="%s/%s.html"><span class="v %s"><i></i>%s</span><b>%s</b><p>%s</p>'
-                     '<span class="tbar" aria-hidden="true">%s</span></a>' % (
-                         arch, run, TONE[s["worst"]], WORD[s["worst"]] if run != "flash.trace" else "Latent cycle", head,
-                         tile_text(arch, run, s),
-                         "".join('<i class="%s" style="flex:%d"></i>' % (TONE[v], s["counts"][v]) for v in ORDER if v in s["counts"])))
-    tabs = "".join('<button type="button" role="tab" aria-selected="%s" data-src="%s" data-cap="%s">%s</button>' % (
-        "true" if i == 0 else "false", src, html.escape(cap), name) for i, (src, name, cap) in enumerate(DEMOS))
-    return """<section class="demo-h"><div><h1>See every wait on your QNX system.</h1>
-<p class="lede">Unsnarl shows which programs are waiting for which, and points at deadlocks, priority inversions and lost replies. The dashboard below is a real recording from a QNX&nbsp;8.0 target, playing back.</p></div>
-<div class="btns"><a class="btn p" id="full" href="x86_64/deadlock.html">Open full screen</a><a class="btn s" href="runs.html">All runs</a></div></section>
-<div class="frame"><div class="fbar"><div class="ftabs" role="tablist" aria-label="Recording to show">%s</div>
-<span class="fcap" id="fcap">%s</span><button type="button" class="replay" id="replay"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Replay</button></div>
-<div class="vp" id="vp"><iframe id="demo" src="%s?embed&amp;play" title="Live Unsnarl dashboard"></iframe>
-<span class="pin" id="pin1" aria-hidden="true">1</span><span class="pin" id="pin2" aria-hidden="true">2</span><span class="pin" id="pin3" aria-hidden="true">3</span></div></div>
-<ol class="notes"><li><b><span>1</span>The verdict</b><p>One word for the whole system. Green is fine, amber is a warning, red means some threads can never run again.</p></li>
-<li><b><span>2</span>The timeline</b><p>One bar per snapshot. Watch it go from green to amber to red, then drag across it to go back in time.</p></li>
-<li><b><span>3</span>The graph and findings</b><p>Boxes are programs, arrows are waits. A red loop is a deadlock; the list beside it says the same thing in words.</p></li></ol>
-<section class="block"><h2>Try another recording</h2><p class="sub">Each one is a real run. Pick a problem and watch Unsnarl find it.</p>
-<div class="tiles">%s</div></section>
-%s
-<script>
-(() => {
-  const vp = document.getElementById("vp"), fr = document.getElementById("demo"), cap = document.getElementById("fcap"),
-        full = document.getElementById("full"), tabs = [...document.querySelectorAll(".ftabs [role=tab]")];
-  let src = tabs[0].dataset.src;
-  const width = () => vp.clientWidth < 700 ? vp.clientWidth : 1440;   /* phones get the dashboard's own phone layout */
+def vbar(s):
+    return "".join('<i class="%s" style="flex:%d"></i>' % (TONE[v], s["counts"][v]) for v in ORDER if v in s["counts"])
+
+
+def verdict_word(run, s):
+    return "Latent cycle" if run.endswith(".trace") and "LATENT_CYCLE" in s["first"] else WORD[s["worst"]]
+
+
+def live_frame(demos, pins=False, label="Recording to show", tall=False):
+    """A real run page, embedded and playing back. demos: [(src, tab name, caption)]."""
+    tabs = ""
+    if len(demos) > 1:
+        tabs = '<div class="ftabs" role="tablist" aria-label="%s">%s</div>' % (label, "".join(
+            '<button type="button" role="tab" aria-selected="%s" data-src="%s" data-cap="%s">%s</button>' % (
+                "true" if i == 0 else "false", src, html.escape(cap), name) for i, (src, name, cap) in enumerate(demos)))
+    pin = "".join('<span class="pin" data-pin="%d" aria-hidden="true">%d</span>' % (i, i) for i in (1, 2, 3)) if pins else ""
+    return ('<div class="frame%s"%s><div class="fbar">%s<span class="fcap">%s</span>'
+            '<a class="fopen" href="%s">Open</a><button type="button" class="replay">%sReplay</button></div>'
+            '<div class="vp"><iframe src="%s?embed&amp;play" data-src="%s" title="Live Unsnarl dashboard: %s" loading="lazy"></iframe>%s</div></div>'
+            % (" tall" if tall else "", " data-pins" if pins else "", tabs, html.escape(demos[0][2]), demos[0][0], REPLAY_ICON,
+               demos[0][0], demos[0][0], html.escape(demos[0][2]), pin))
+
+
+FRAME_JS = r"""<script>
+document.querySelectorAll(".frame").forEach(fw => {
+  const vp = fw.querySelector(".vp"), fr = vp.querySelector("iframe"), cap = fw.querySelector(".fcap"),
+        open = fw.querySelector(".fopen"), tabs = [...fw.querySelectorAll(".ftabs [role=tab]")], hasPins = fw.hasAttribute("data-pins");
+  let src = fr.dataset.src;
+  const width = () => vp.clientWidth < 700 ? vp.clientWidth : 1440;   /* narrow frames get the dashboard's own phone layout */
   function fit(){
     const W = width(), k = vp.clientWidth / W;
     fr.style.width = W + "px"; fr.style.transform = "scale(" + k + ")"; fr.style.height = (vp.clientHeight / k) + "px";
-    pins(k);
+    pins();
   }
-  function pins(k){
-    k = k || vp.clientWidth / width();
+  function pins(){
+    if(!hasPins) return;
+    const k = vp.clientWidth / width();
     let d; try { d = fr.contentDocument; } catch(e){ return; }
     if(!d) return;
-    [["#vword", "pin1"], [".timeline", "pin2"], [".graph-col", "pin3"]].forEach(([sel, id]) => {
-      const el = d.querySelector(sel), p = document.getElementById(id);
+    [["#vword", 1], [".timeline", 2], [".graph-col", 3]].forEach(([sel, n]) => {
+      const el = d.querySelector(sel), p = fw.querySelector('[data-pin="' + n + '"]');
       if(!el){ p.hidden = true; return; }
       const r = el.getBoundingClientRect(), y = r.top * k + 6;
       p.hidden = y < 0 || y > vp.clientHeight - 20;
       p.style.left = Math.max(4, r.left * k - 30) + "px"; p.style.top = y + "px";
     });
   }
-  function load(s){ src = s; fr.src = s + "?embed&play"; full.href = s; }
-  fr.addEventListener("load", () => { fit(); try { fr.contentWindow.addEventListener("scroll", () => pins()); } catch(e){} setTimeout(pins, 300); });
+  function load(s){ src = s; fr.src = s + "?embed&play"; if(open) open.href = s; }
+  fr.addEventListener("load", () => { fit(); try { fr.contentWindow.addEventListener("scroll", pins); } catch(e){} setTimeout(pins, 300); });
   addEventListener("resize", fit);
-  document.getElementById("replay").onclick = () => load(src);
+  fw.querySelector(".replay").onclick = () => load(src);
   tabs.forEach((t, i) => {
     t.onclick = () => { tabs.forEach(x => { x.setAttribute("aria-selected", x === t); x.tabIndex = x === t ? 0 : -1; }); cap.textContent = t.dataset.cap; load(t.dataset.src); };
-    t.onkeydown = e => { const j = e.key === "ArrowRight" ? (i+1) %% tabs.length : e.key === "ArrowLeft" ? (i-1+tabs.length) %% tabs.length : -1;
+    t.onkeydown = e => { const j = e.key === "ArrowRight" ? (i+1) % tabs.length : e.key === "ArrowLeft" ? (i-1+tabs.length) % tabs.length : -1;
       if(j >= 0){ e.preventDefault(); tabs[j].focus(); tabs[j].click(); } };
     if(i) t.tabIndex = -1;
   });
   fit();
-})();
-</script>""" % (tabs, html.escape(DEMOS[0][2]), DEMOS[0][0], "".join(tiles), proof)
+});
+document.querySelectorAll(".copy").forEach(b => b.onclick = async () => {
+  try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; } catch(e) { b.textContent = "Select and copy"; }
+  setTimeout(() => b.textContent = "Copy", 1600);
+});
+</script>"""
+
+
+def page_head(h1, lede, buttons=""):
+    return '<section class="demo-h"><div><h1>%s</h1><p class="lede">%s</p></div>%s</section>' % (
+        h1, lede, '<div class="btns">%s</div>' % buttons if buttons else "")
+
+
+def overview_html(cells, proof):
+    tiles = []
+    for arch, run in TILES:
+        s = cells.get((arch, run))
+        if not s:
+            continue
+        head = PLAIN[run][0] if arch == "x86_64" else "The same deadlock, on Arm"
+        tiles.append('<a class="tile" href="%s/%s.html"><span class="v %s"><i></i>%s</span><b>%s</b><p>%s</p>'
+                     '<span class="tbar" aria-hidden="true">%s</span></a>' % (
+                         arch, run, "warn" if run.endswith(".trace") else TONE[s["worst"]], verdict_word(run, s), head,
+                         tile_text(arch, run, s), vbar(s)))
+    return page_head("See every wait on your QNX system.",
+                     "Unsnarl shows which programs are waiting for which, and points at deadlocks, priority inversions and lost replies. "
+                     "The dashboard below is a real recording from a QNX&nbsp;8.0 target, playing back.",
+                     '<a class="btn p" href="x86_64/deadlock.html">Open full screen</a><a class="btn s" href="runs.html">All runs</a>') + \
+        live_frame(DEMOS, pins=True) + """
+<ol class="notes"><li><b><span>1</span>The verdict</b><p>One word for the whole system. Green is fine, amber is a warning, red means some threads can never run again.</p></li>
+<li><b><span>2</span>The timeline</b><p>One bar per snapshot. Watch it go from green to amber to red, then drag across it to go back in time.</p></li>
+<li><b><span>3</span>The graph and findings</b><p>Boxes are programs, arrows are waits. A red loop is a deadlock; the list beside it says the same thing in words.</p></li></ol>
+<section class="block"><h2>Try another recording</h2><p class="sub">Each one is a real run. Pick a problem and watch Unsnarl find it.</p>
+<div class="tiles">%s</div></section>
+%s""" % ("".join(tiles), proof) + FRAME_JS
+
+
+def trace_body(t, cells):
+    if not t:
+        return page_head("Kernel trace mode", "No kernel trace evidence in this build.")
+    smp, trc = cells[("x86_64", "flash.sampled")], cells[("x86_64", "flash.trace")]
+    return page_head("Catch the loops that are too fast to see.",
+                     "Checking every thread 50 times a second misses a wait that lasts a few millionths of a second. "
+                     "QNX can record every single wait in its kernel trace. Unsnarl reads that trace, so even the fastest loop has nowhere to hide.",
+                     '<a class="btn p" href="x86_64/flash.trace.html">Open the trace run</a><a class="btn s" href="runs.html#trace">All trace runs</a>') + """
+<p class="sub">Both recordings below watched the <b>same run</b> at the same time. Each plays back from the start.</p>
+<div class="pair">
+<div><div class="ph"><span class="v ok"><i></i>Checking every 20&nbsp;ms</span><b>All clear, %s times out of %s</b><p>Not one snapshot caught the loop.</p></div>%s</div>
+<div><div class="ph"><span class="v warn"><i></i>Reading the kernel trace</span><b>Loop found at %.2f&nbsp;s</b><p>Logger and planner each waited on the other.</p></div>%s</div>
+</div>
+<section class="block"><h2>Why checking every 20&nbsp;ms missed it</h2>
+<p class="sub">Every wait in the loop lasted microseconds. To see the loop, a check has to land inside a wait on <b>both</b> highlighted lines. The last column is how many of those waits a 20&nbsp;ms check would be expected to catch in five seconds.</p>
+<div class="tbl"><table class="edges"><thead><tr><th>Who waits on whom</th><th class="r">Waits in 5&nbsp;s</th><th class="r">How long each lasted</th><th class="r">Expected catches</th></tr></thead><tbody>%s</tbody></table></div></section>
+<section class="block"><h2>How it works</h2>
+<ol class="flow">
+<li><b>Record</b><span>On the QNX target, <code>tracelogger</code> records every kernel event for five seconds.</span></li>
+<li><b>Decode</b><span>On your computer, QNX&rsquo;s <code>traceprinter</code> turns the recording into text.</span></li>
+<li><b>Rebuild</b><span>Unsnarl replays every send and reply, and writes a snapshot each time a wait starts or ends.</span></li>
+<li><b>Judge twice</b><span>Two separate programs, one in C and one in Python, judge every snapshot. They must agree.</span></li>
+</ol>
+<div class="cmd"><code>python3 host/unsnarl.py trace flash.kev -p knot- -i 20</code><button type="button" class="copy" data-copy="python3 host/unsnarl.py trace flash.kev -p knot- -i 20">Copy</button></div>
+<p class="note"><b>What the trace cannot tell you:</b> it has no thread priorities and no lock owners. So the trace judges message passing only, and priority inversions and lock deadlocks stay with the 20&nbsp;ms checks.</p></section>""" % (
+        format(smp["counts"].get("OK", 0), ","), format(smp["n"], ","),
+        live_frame([("x86_64/flash.sampled.html", "", "Sampled every 20 ms · 1,000 snapshots")]),
+        t["t_cyc"] if t["t_cyc"] is not None else -1,
+        live_frame([("x86_64/flash.trace.html", "", "Kernel trace · C and Python agree %d/%d" % (trc["verified"], trc["total"]))]),
+        t["rows"]) + FRAME_JS
+
+
+def runs_body(cells, proof):
+    out = [page_head("Every recording, in one place.",
+                     "Twenty real runs on QNX&nbsp;8.0, on an Intel (x86_64) target and an Arm (aarch64le) target. "
+                     "Pick one to replay it snapshot by snapshot.")]
+    for gname, gdesc, runs in GROUPS:
+        cards = []
+        for run in runs:
+            if not any((a, run) in cells for a, _, _, _ in TARGETS):
+                continue
+            plain, tech = PLAIN[run]
+            rows = []
+            for a, _, _, _ in TARGETS:
+                s = cells.get((a, run))
+                if not s:
+                    rows.append('<li class="na"><span class="arch">%s</span><span>Not recorded on this target</span></li>' % a)
+                    continue
+                tone = "warn" if run.endswith(".trace") else TONE[s["worst"]]
+                rows.append('<li><a href="%s/%s.html"><span class="arch">%s</span><span class="v %s"><i></i>%s</span>'
+                            '<span class="tbar" aria-hidden="true">%s</span><span class="go">Replay &rarr;</span></a>'
+                            '<p>%s</p></li>' % (a, run, a, tone, verdict_word(run, s), vbar(s), tile_text(a, run, s)))
+            cards.append('<article class="rc"><b>%s</b><span class="tech">%s</span><ul>%s</ul></article>' % (plain, tech, "".join(rows)))
+        gid = "trace" if gname == "Kernel trace" else gname.split()[0].lower()
+        out.append('<section class="block" id="%s"><h2>%s</h2><p class="sub">%s</p><div class="rcs">%s</div></section>'
+                   % (gid, gname, gdesc, "".join(cards)))
+    out.append(proof)
+    return "\n".join(out)
+
+
+def check_body(total_v, total_n, nruns):
+    def cmd(c):
+        return '<div class="cmd"><code>%s</code><button type="button" class="copy" data-copy="%s">Copy</button></div>' % (
+            html.escape(c), html.escape(c, quote=True))
+    return page_head("Don&rsquo;t take our word for it. Check it.",
+                     "Every page on this site is made from recorded data that ships with the project. "
+                     "Two separate programs judged every snapshot and had to agree. These commands let you redo that on your own computer, no QNX target needed.") + """
+<ol class="checks">
+<li><span class="n">1</span><div><h2>Re-check one recording</h2><p>The Python program re-judges every snapshot from the raw thread data and compares its answer with what the QNX target said.</p>%s
+<pre class="out">unsnarl verify: 1000 records (source: procfs)
+  recomputed on host and identical to target: 1000/1000
+  verdicts: DEADLOCK=616, OK=31, RISK=353</pre></div></li>
+<li><span class="n">2</span><div><h2>Re-check every page on this site</h2><p>Same check, for all %d recordings: %s snapshots in total.</p>%s</div></li>
+<li><span class="n">3</span><div><h2>Run the test suite</h2><p>18 hand-made test cases, the kernel trace test, and four tamper drills: a forged verdict, a deleted finding, an edited thread table and a cut-off record. Every one must be caught.</p>%s
+<pre class="out">18/18 fixtures pass
+trace mode (tests/fixtures/trace-mini.txt): C==Py yes, latent cycle yes, wait timing yes  PASS
+tamper drill                 caught
+  verdict forged to OK       yes
+  one finding deleted        yes
+  thread table edited        yes
+  record truncated           yes</pre></div></li>
+</ol>
+<section class="block"><h2>What this does not prove</h2>
+<ul class="limits"><li><b>Virtual targets.</b> Both QNX targets are virtual machines, and the Arm one is emulated, not a physical board.</li>
+<li><b>Short waits.</b> Checking every 20&nbsp;ms can miss waits shorter than that. The <a href="trace.html">kernel trace</a> closes that gap for message passing.</li>
+<li><b>Root access.</b> Reading other programs&rsquo; thread state needs root on the target.</li></ul></section>""" % (
+        cmd("python3 host/unsnarl.py verify docs/site/data/x86_64/deadlock.ndjson.gz"),
+        nruns, format(total_n, ","),
+        cmd('for f in docs/site/data/*/*.ndjson.gz; do python3 host/unsnarl.py verify "$f"; done'),
+        cmd("make test")) + FRAME_JS
 
 
 TABS = [("index.html", "Overview"), ("trace.html", "Kernel trace"), ("runs.html", "Runs"), ("check.html", "How to check")]
@@ -310,20 +428,9 @@ def write_pages(cells, total_v, total_n):
         ("aarch64le", "deadlock", "The same deadlock on Arm", "Recorded on an emulated aarch64le QNX 8.0 target.")])
     pages = {
         "index.html": ("Unsnarl for QNX 8.0", overview_html(cells, proof_line(total_v, total_n, len(cells)))),
-        "trace.html": ("Kernel trace mode · Unsnarl", '<div class="page-h"><h1>Kernel trace mode</h1><p class="lede">Sampling sees what a thread is doing every 20&nbsp;ms. The kernel trace sees every state change, so a cycle made of microsecond waits cannot hide.</p></div>' + trace_page(t)),
-        "runs.html": ("Recorded runs · Unsnarl", """<div class="page-h"><h1>Every recorded run</h1><p class="lede">Choose a run to replay it. The graph, findings and timeline are the recorded snapshots, not a mock-up.</p>%s</div>
-<div class="tbl"><table class="runs"><thead><tr><th scope="col"><b>Scenario</b><span>What the lab or the system was doing</span></th>%s</tr></thead><tbody>
-%s
-</tbody></table></div>""" % (proof, heads, "\n".join(rows))),
-        "check.html": ("How to check · Unsnarl", """<div class="page-h"><h1>How to check it yourself</h1><p class="lede">Nothing on this site needs to be taken on trust. Every page is rendered from recorded data that you can re-verify with one command.</p></div>
-<section class="steps">
-<div><h2>Re-verify a run</h2><p>Each page is rendered from <code>docs/site/data/&lt;arch&gt;/&lt;run&gt;.ndjson.gz</code>. The host implementation recomputes every verdict from the raw thread table and compares it with what the target reported.</p>
-<pre><code>python3 host/unsnarl.py verify docs/site/data/x86_64/deadlock.ndjson.gz</code></pre></div>
-<div><h2>Run the test suite</h2><p>The fixtures, the kernel trace test and the tamper drills (forged verdict, deleted finding, edited thread table, truncated record) all run on the host, no QNX target needed.</p>
-<pre><code>make test</code></pre></div>
-<div><h2>What a page shows</h2><p>Every snapshot was verified. Long runs embed every Nth snapshot plus each change of verdict, to keep pages light. The header of each run names its target.</p></div>
-<div><h2>Limits</h2><p>Both targets are virtual machines; the Arm one is emulated, not a physical board. Sampling misses waits shorter than its interval. The kernel trace covers message passing but carries no priorities or mutex owners, so inversions and mutex deadlocks stay with the sampler.</p></div>
-</section>"""),
+        "trace.html": ("Kernel trace · Unsnarl", trace_body(t, cells)),
+        "runs.html": ("Runs · Unsnarl", runs_body(cells, proof_line(total_v, total_n, len(cells)))),
+        "check.html": ("How to check · Unsnarl", check_body(total_v, total_n, len(cells))),
     }
     for f, (title, body) in pages.items():
         with open(os.path.join(SITE, f), "w", encoding="utf-8", newline="\n") as fo:
@@ -377,7 +484,7 @@ header nav{align-self:stretch;align-items:stretch}header nav a{display:flex;alig
 .flow li{counter-increment:f;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:18px 20px;display:flex;flex-direction:column;gap:6px}
 .flow b{font:600 15px/1.3 var(--sans)}.flow b::before{content:counter(f) ". ";color:var(--ink-3);font-weight:500}
 .flow span{font-size:14px;color:var(--ink-2)}
-.note{color:var(--ink-2);font-size:15px;max-width:70ch;margin:16px 0 0}
+.note{color:var(--ink-2);font-size:15px;max-width:60ch;text-wrap:pretty;margin:16px 0 0}
 pre{margin:14px 0 0;padding:12px 14px;background:var(--sunk);border-radius:8px;overflow-x:auto}pre code{background:none;padding:0}
 .hero{padding:72px 0 40px}
 h1{font:600 clamp(32px,4.4vw,48px)/1.1 var(--sans);letter-spacing:-.025em;margin:0 0 16px;max-width:22ch;text-wrap:balance}
@@ -460,6 +567,38 @@ footer{border-top:1px solid var(--rule);padding:24px 0 48px;color:var(--ink-3);f
 .proofline{margin:48px 0 0;padding:20px 0 0;border-top:1px solid var(--rule);color:var(--ink-2);font-size:15px}.proofline b{color:var(--ink);font-weight:600}
 @media (max-width:900px){.demo-h{grid-template-columns:minmax(0,1fr)}.notes,.tiles{grid-template-columns:minmax(0,1fr)}.vp{height:440px}.fcap{display:none}}
 @media (max-width:560px){.vp{height:560px}.pin{display:none}.notes p{margin-left:0}.ftabs{overflow-x:auto}.ftabs [role=tab]{padding:8px 10px;white-space:nowrap}}
+.fopen{font:500 13px var(--sans);color:var(--ink-2);text-decoration:none;padding:0 8px}
+@media (hover:hover){.fopen:hover{color:var(--ink);text-decoration:underline}}
+.fbar .fcap:first-child{margin-left:6px;margin-right:auto}
+.frame .fcap{margin-left:auto}
+.block>.sub{max-width:62ch;text-wrap:pretty}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:16px}
+.pair .ph{margin:0 0 12px}.pair .ph b{display:block;font:600 22px/1.25 var(--sans);letter-spacing:-.01em;margin:6px 0 2px}.pair .ph p{margin:0;color:var(--ink-2);font-size:15px}
+.pair .vp{height:620px}
+.v{display:inline-flex;align-items:center;gap:8px;font:600 13.5px var(--sans)}.v i{width:8px;height:8px;border-radius:50%;background:currentColor}
+.v.ok{color:var(--ok)}.v.warn{color:var(--warn)}.v.crit{color:var(--crit)}
+.cmd{display:flex;align-items:center;gap:12px;margin:14px 0 0;padding:10px 10px 10px 16px;background:#0E1524;border-radius:10px;max-width:860px}
+.cmd code{flex:1;min-width:0;background:none;color:#E7ECF3;font-size:14px;overflow-x:auto;white-space:nowrap;padding:0}
+.copy{flex:none;height:30px;padding:0 12px;border:1px solid #3A465C;border-radius:6px;background:none;color:#E7ECF3;font:500 13px var(--sans);cursor:pointer}
+@media (hover:hover){.copy:hover{background:#26324A}}
+.out{margin:10px 0 0;padding:12px 16px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;font:400 13px/1.6 var(--mono);color:var(--ink-2);overflow-x:auto;max-width:860px}
+.checks{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:20px}
+.checks>li{display:flex;gap:18px;background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:24px}
+.checks .n{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;font:600 14px var(--sans)}
+.checks>li>div{min-width:0;flex:1}.checks h2{font:600 19px/1.3 var(--sans);margin:2px 0 6px}.checks p{margin:0;color:var(--ink-2);max-width:60ch;text-wrap:pretty}
+.limits{margin:12px 0 0;padding:0 0 0 20px;color:var(--ink-2);max-width:60ch}.limits li{padding:4px 0}.limits b{color:var(--ink)}
+.rcs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
+.rc{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:20px 20px 8px}
+.rc>b{display:block;font:600 18px/1.3 var(--sans)}.rc .tech{display:block;font-size:13.5px;color:var(--ink-3);margin:2px 0 12px}
+.rc ul{list-style:none;margin:0;padding:0}.rc li{border-top:1px solid var(--rule);padding:12px 0}
+.rc li a{display:grid;grid-template-columns:84px auto minmax(40px,1fr) auto;align-items:center;gap:12px;text-decoration:none;color:var(--ink)}
+.rc li a .tbar{margin:0}
+.rc .arch{font:500 13px var(--mono);color:var(--ink-3)}.rc .go{font:500 13.5px var(--sans);color:var(--accent)}
+@media (hover:hover){.rc li a:hover .go{text-decoration:underline}}
+.rc li p{margin:6px 0 0 96px;font-size:14px;color:var(--ink-2)}
+.rc li.na{display:flex;gap:12px;color:var(--ink-3);font-size:14px}.rc li.na .arch{width:84px}
+@media (max-width:900px){.pair,.rcs{grid-template-columns:minmax(0,1fr)}.pair .vp{height:560px}}
+@media (max-width:560px){.rc li a{grid-template-columns:auto 1fr auto}.rc li a .tbar{display:none}.rc li p{margin-left:0}.checks>li{padding:18px;gap:12px}}
 @media (max-width:1000px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:860px){.flow{grid-template-columns:minmax(0,1fr)}.start,.steps{grid-template-columns:minmax(0,1fr)}.notes{grid-template-columns:minmax(0,1fr);gap:24px}.vs{grid-template-columns:minmax(0,1fr)}.trace{padding:24px 20px}}
 @media (max-width:760px){.wrap{padding:0 16px}.hero{padding:44px 0 28px}header nav a{padding:8px}
