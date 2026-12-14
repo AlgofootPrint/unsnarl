@@ -149,6 +149,8 @@ python3 host/unsnarl.py report evidence/deadlock.ndjson --sites evidence/deadloc
 
 The findings list and the thread table then say where each stuck thread is waiting. If no stack word points into the binary, the site is left empty rather than guessed.
 
+Limits: only the process's own executable is resolved, not shared libraries, so a wait inside a library shows the program's call into that library. For `SEND` and `REPLY` the first stack word is the return address from the kernel-call stub. For mutex, condvar and join waits libc adds frames, so Unsnarl takes the first word (of 32) that points into the program, which can be a stale address left on the stack. On aarch64 the link register is read first; that path compiles but has not been run on Arm yet.
+
 ## Pass or fail a test run
 
 `check` turns a recording, or a live stream, into an exit code for CI: 0 when clean, 1 when a finding at or above `--fail-on` (default `warning`) appeared, and 2 when the evidence does not re-verify. Every snapshot is re-derived on the host first, so a forged report cannot pass.
@@ -167,7 +169,7 @@ unsnarl check: deadlock.ndjson, 1000 snapshots, 1000/1000 re-verified on the hos
 result: FAIL (fail on warning and above)
 ```
 
-`make test` checks all three exit codes.
+`make test` checks all three exit codes. Measured live on the x86_64 target: with `knotlab deadlock` running, `watch -j -i 20 … -n 1500 | check - --fail-on critical --stop` stopped at the deadlock 8.36 s in (snapshot 419, all 419 re-verified) and exited 1.
 
 ## Kernel trace mode: what sampling cannot see
 
