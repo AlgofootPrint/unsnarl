@@ -8,6 +8,7 @@
   "condvar":       {"verdict": "RISK",       "must": ["LONG_BLOCK"],                       "must_not": ["DEADLOCK"], "exit": 1, "sync_block_ms": 2000},
   "deferred":      {"verdict": "OK",         "must": [],                                   "must_not": ["LONG_BLOCK", "LOST_REPLY"], "exit": 0},
   "idle_kernel":   {"verdict": "OK",         "must": [],                                   "must_not": ["INVERSION"], "exit": 0},
+  "kernel_io":     {"verdict": "OK",         "must": [],                                   "must_not": ["LATENT_CYCLE", "DEADLOCK"], "exit": 0},
   "condvar_idle":  {"verdict": "OK",         "must": [],                                   "must_not": ["LONG_BLOCK"], "exit": 0},
   "lostreply":     {"verdict": "RISK",       "must": ["LOST_REPLY", "LONG_BLOCK"],         "must_not": ["DEADLOCK"], "exit": 1},
   "mutex":         {"verdict": "DEADLOCK",   "must": ["DEADLOCK"],                         "must_not": ["OWNER_UNKNOWN"], "exit": 3},

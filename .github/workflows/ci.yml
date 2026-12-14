@@ -12,3 +12,4 @@ jobs:
       - run: make test
       - run: python3 tests/make_fixtures.py && git diff --exit-code tests/fixtures
       - run: for f in docs/samples/*.ndjson; do python3 host/unsnarl.py verify "$f"; done
+      - run: for f in docs/site/data/*/*.ndjson.gz; do python3 host/unsnarl.py verify "$f" | tail -n 1; done

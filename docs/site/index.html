@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unsnarl for QNX 8.0 · captured runs</title>
+<link rel="icon" href="mark.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F6F8FB;--panel:#fff;--ink:#0B1220;--mute:#4A5A72;--line:#DCE3EC;--cyan:#0088CC;--crit:#E0243A;--warn:#B86E00;--ok:#0B9468;
+--sans:"IBM Plex Sans",system-ui,sans-serif;--disp:"Space Grotesk",var(--sans);--mono:"IBM Plex Mono",ui-monospace,monospace}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans)}
+a{color:inherit}.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+header{border-bottom:1px solid var(--line);background:rgba(255,255,255,.85);backdrop-filter:blur(8px);position:sticky;top:0;z-index:2}
+header .wrap{display:flex;align-items:center;gap:12px;height:58px}
+.brand{display:flex;align-items:center;gap:10px;font:700 18px/1 var(--disp);text-decoration:none}.brand img{width:26px;height:26px}
+.brand small{font:500 11px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--cyan)}
+header nav{margin-left:auto;display:flex;gap:18px;font:500 13px/1 var(--mono)}header nav a{text-decoration:none;color:var(--mute)}header nav a:hover{color:var(--cyan)}
+.hero{padding:56px 0 28px}.eyebrow{font:600 11px/1 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--cyan)}
+h1{font:700 clamp(30px,4.4vw,52px)/1.05 var(--disp);letter-spacing:-.02em;margin:14px 0 16px;max-width:900px}
+.lede{max-width:760px;color:var(--mute);font-size:17px;margin:0}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:26px 0 8px}
+.fact{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px}
+.fact b{display:block;font:700 26px/1.1 var(--disp)}.fact span{font:500 12px/1.4 var(--mono);color:var(--mute)}
+table{width:100%;border-collapse:separate;border-spacing:0 10px;margin:18px 0 40px}
+thead th{text-align:left;font-weight:500;padding:0 10px 4px;vertical-align:bottom}
+th b{display:block;font:700 15px/1.3 var(--disp)}th span{display:block;font:400 12.5px/1.45 var(--sans);color:var(--mute);margin-top:3px}
+tbody th{width:26%;background:var(--panel);border:1px solid var(--line);border-right:0;border-radius:12px 0 0 12px;padding:14px 16px;text-align:left;vertical-align:top}
+td{background:var(--panel);border:1px solid var(--line);border-left:0;padding:0;vertical-align:top;width:37%}
+td:last-child{border-radius:0 12px 12px 0}td.na{color:var(--mute);font:500 13px var(--mono);padding:16px}
+a.run{display:flex;flex-direction:column;gap:7px;padding:14px 16px;text-decoration:none;border-left:1px solid var(--line);height:100%;transition:background .15s}
+a.run:hover,a.run:focus-visible{background:#EEF6FB;outline:none}
+.v{font:700 13px/1 var(--mono);letter-spacing:.08em}.v.crit,b.crit{color:var(--crit)}.v.warn{color:var(--warn)}.v.ok,b.ok{color:var(--ok)}
+.bar{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line)}.bar i.crit{background:var(--crit)}.bar i.warn{background:var(--warn)}.bar i.ok{background:var(--ok)}
+.meta{font:400 12.5px/1.4 var(--mono);color:var(--mute)}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:56px}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;font-size:14px;color:var(--mute)}
+.note b{color:var(--ink);display:block;font:700 14px/1.3 var(--disp);margin-bottom:6px}
+code{font:13px var(--mono);background:#EEF2F7;padding:1px 5px;border-radius:4px}
+footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--mute);font:12px var(--mono)}
+@media (max-width:760px){thead{display:none}tbody tr{display:grid;margin-bottom:12px}tbody th,td{width:auto;border:1px solid var(--line);border-radius:0}
+tbody th{border-radius:12px 12px 0 0}td:last-child{border-radius:0 0 12px 12px}td{border-top:0}a.run{border-left:0}
+td::before{display:block;padding:10px 16px 0;font:600 11px var(--mono);letter-spacing:.12em;color:var(--cyan)}
+td:nth-of-type(1)::before{content:"X86_64"}td:nth-of-type(2)::before{content:"AARCH64LE"}}
+</style></head><body>
+<header><div class="wrap"><a class="brand" href="#"><img src="mark.svg" alt=""><span>unsnarl</span><small>for QNX</small></a>
+<nav><a href="#runs">Runs</a><a href="#how">How to check</a></nav></div></header>
+<main class="wrap">
+<section class="hero"><div class="eyebrow">Captured on QNX 8.0 · x86_64 and aarch64le</div>
+<h1>Every run below was recorded on a QNX 8.0 target and re-checked on the host.</h1>
+<p class="lede">Unsnarl samples every thread's blocking state through procfs, builds the IPC wait-for graph and names deadlocks, priority inversions and lost replies. Pick a run to replay it: the graph, findings and timeline are the real snapshots.</p>
+<div class="facts"><div class="fact"><b>15500/15500</b><span>snapshots re-derived identically by the independent host implementation</span></div>
+<div class="fact"><b>17</b><span>recorded runs across two CPU architectures</span></div>
+<div class="fact"><b>2</b><span>implementations (C on the target, Python on the host) that must agree</span></div></div></section>
+<section id="runs"><table><thead><tr><th></th><th scope="col"><b>QNX 8.0 x86_64</b><span>QEMU/KVM, 8 vCPU, quick-start image</span></th><th scope="col"><b>QNX 8.0 aarch64le</b><span>QEMU virt, 4 emulated Cortex-A57, boot-image run</span></th></tr></thead><tbody>
+<tr><th scope="row"><b>Send-cycle deadlock</b><span>Logger rotation calls the planner while the planner waits on the logger.</span></th><td><a class="run" href="x86_64/deadlock.html"><span class="v crit">DEADLOCK</span><span class="bar"><i class="crit" style="flex:616" title="DEADLOCK: 616"></i><i class="warn" style="flex:353" title="RISK: 353"></i><i class="ok" style="flex:31" title="OK: 31"></i></span><span class="meta">DEADLOCK at 7.7 s, LATENT_CYCLE at 0.6 s</span><span class="meta">7 threads · capture 2.3 ms · <b class="ok">1000/1000 re-verified</b></span></a></td><td><a class="run" href="aarch64le/deadlock.html"><span class="v crit">DEADLOCK</span><span class="bar"><i class="crit" style="flex:608" title="DEADLOCK: 608"></i><i class="warn" style="flex:357" title="RISK: 357"></i><i class="ok" style="flex:35" title="OK: 35"></i></span><span class="meta">DEADLOCK at 7.8 s, LATENT_CYCLE at 0.7 s</span><span class="meta">7 threads · capture 9.5 ms · <b class="ok">1000/1000 re-verified</b></span></a></td></tr>
+<tr><th scope="row"><b>Latent cycle</b><span>The same send cycle exists but has not locked up yet.</span></th><td><a class="run" href="x86_64/latent.html"><span class="v warn">RISK</span><span class="bar"><i class="warn" style="flex:972" title="RISK: 972"></i><i class="ok" style="flex:28" title="OK: 28"></i></span><span class="meta">LATENT_CYCLE at 0.6 s</span><span class="meta">7 threads · capture 2.7 ms · <b class="ok">1000/1000 re-verified</b></span></a></td><td><a class="run" href="aarch64le/latent.html"><span class="v warn">RISK</span><span class="bar"><i class="warn" style="flex:967" title="RISK: 967"></i><i class="ok" style="flex:33" title="OK: 33"></i></span><span class="meta">LATENT_CYCLE at 0.7 s</span><span class="meta">7 threads · capture 10.0 ms · <b class="ok">1000/1000 re-verified</b></span></a></td></tr>
+<tr><th scope="row"><b>Priority inversion</b><span>Prio-40 client, server on a fixed-priority channel, prio-25 CPU hog.</span></th><td><a class="run" href="x86_64/inversion.html"><span class="v crit">INVERSION</span><span class="bar"><i class="crit" style="flex:96" title="INVERSION: 96"></i><i class="warn" style="flex:904" title="RISK: 904"></i></span><span class="meta">INVERSION at 0.0 s, NO_INHERIT at 0.0 s</span><span class="meta">12 threads · capture 0.8 ms · <b class="ok">1000/1000 re-verified</b></span></a></td><td><a class="run" href="aarch64le/inversion.html"><span class="v crit">INVERSION</span><span class="bar"><i class="crit" style="flex:110" title="INVERSION: 110"></i><i class="warn" style="flex:887" title="RISK: 887"></i><i class="ok" style="flex:3" title="OK: 3"></i></span><span class="meta">INVERSION at 0.2 s, NO_INHERIT at 0.2 s</span><span class="meta">8 threads · capture 4.6 ms · <b class="ok">1000/1000 re-verified</b></span></a></td></tr>
+<tr><th scope="row"><b>Inheritance (contrast)</b><span>Same load on a default channel: the kernel lifts the server.</span></th><td><a class="run" href="x86_64/inherit.html"><span class="v ok">OK</span><span class="bar"><i class="ok" style="flex:1000" title="OK: 1000"></i></span><span class="meta">no findings</span><span class="meta">12 threads · capture 0.7 ms · <b class="ok">1000/1000 re-verified</b></span></a></td><td><a class="run" href="aarch64le/inherit.html"><span class="v ok">OK</span><span class="bar"><i class="ok" style="flex:1000" title="OK: 1000"></i></span><span class="meta">no findings</span><span class="meta">8 threads · capture 5.7 ms · <b class="ok">1000/1000 re-verified</b></span></a></td></tr>
+<tr><th scope="row"><b>Lost reply</b><span>A server receives a request and never calls MsgReply().</span></th><td><a class="run" href="x86_64/lostreply.html"><span class="v warn">RISK</span><span class="bar"><i class="warn" style="flex:876" title="RISK: 876"></i><i class="ok" style="flex:124" title="OK: 124"></i></span><span class="meta">LOST_REPLY at 2.5 s</span><span class="meta">5 threads · capture 2.0 ms · <b class="ok">1000/1000 re-verified</b></span></a></td><td><a class="run" href="aarch64le/lostreply.html"><span class="v warn">RISK</span><span class="bar"><i class="warn" style="flex:868" title="RISK: 868"></i><i class="ok" style="flex:132" title="OK: 132"></i></span><span class="meta">LOST_REPLY at 2.6 s</span><span class="meta">5 threads · capture 9.7 ms · <b class="ok">1000/1000 re-verified</b></span></a></td></tr>
+<tr><th scope="row"><b>Mutex lock-order deadlock</b><span>Two threads take two mutexes in opposite order.</span></th><td><a class="run" href="x86_64/mutex.html"><span class="v crit">DEADLOCK</span><span class="bar"><i class="crit" style="flex:1000" title="DEADLOCK: 1000"></i></span><span class="meta">DEADLOCK at 0.0 s</span><span class="meta">3 threads · capture 1.8 ms · <b class="ok">1000/1000 re-verified</b></span></a></td><td><a class="run" href="aarch64le/mutex.html"><span class="v crit">DEADLOCK</span><span class="bar"><i class="crit" style="flex:1000" title="DEADLOCK: 1000"></i></span><span class="meta">DEADLOCK at 0.0 s</span><span class="meta">3 threads · capture 9.2 ms · <b class="ok">1000/1000 re-verified</b></span></a></td></tr>
+<tr><th scope="row"><b>Healthy pipeline</b><span>All sends go up the hierarchy.</span></th><td><a class="run" href="x86_64/healthy.html"><span class="v ok">OK</span><span class="bar"><i class="ok" style="flex:1000" title="OK: 1000"></i></span><span class="meta">no findings</span><span class="meta">6 threads · capture 2.6 ms · <b class="ok">1000/1000 re-verified</b></span></a></td><td><a class="run" href="aarch64le/healthy.html"><span class="v ok">OK</span><span class="bar"><i class="ok" style="flex:1000" title="OK: 1000"></i></span><span class="meta">no findings</span><span class="meta">6 threads · capture 10.4 ms · <b class="ok">1000/1000 re-verified</b></span></a></td></tr>
+<tr><th scope="row"><b>Whole system, unscoped</b><span>Every process on the target, no filter, real services only.</span></th><td><a class="run" href="x86_64/system.html"><span class="v warn">INCOMPLETE</span><span class="bar"><i class="warn" style="flex:2" title="INCOMPLETE: 2"></i><i class="ok" style="flex:598" title="OK: 598"></i></span><span class="meta">OWNER_UNKNOWN at 2.2 s</span><span class="meta">255 threads · capture 14.9 ms · <b class="ok">600/600 re-verified</b></span></a></td><td><a class="run" href="aarch64le/system.html"><span class="v ok">OK</span><span class="bar"><i class="ok" style="flex:300" title="OK: 300"></i></span><span class="meta">no findings</span><span class="meta">51 threads · capture 21.4 ms · <b class="ok">300/300 re-verified</b></span></a></td></tr>
+<tr><th scope="row"><b>Deadlock among system threads</b><span>The deadlock scenario planted among all system processes.</span></th><td><a class="run" href="x86_64/mixed.html"><span class="v crit">DEADLOCK</span><span class="bar"><i class="crit" style="flex:364" title="DEADLOCK: 364"></i><i class="warn" style="flex:173" title="RISK: 173"></i><i class="ok" style="flex:63" title="OK: 63"></i></span><span class="meta">DEADLOCK at 11.8 s, LATENT_CYCLE at 3.2 s</span><span class="meta">269 threads · capture 18.0 ms · <b class="ok">600/600 re-verified</b></span></a></td><td class="na">not run</td></tr>
+</tbody></table></section>
+<section id="how" class="notes">
+<div class="note"><b>Check it yourself</b>The pages are rendered from <code>docs/site/data/&lt;arch&gt;/&lt;run&gt;.ndjson.gz</code>. Run <code>python3 host/unsnarl.py verify</code> on any of them to recompute every verdict.</div>
+<div class="note"><b>What a page shows</b>Every snapshot was verified; long runs embed every Nth snapshot plus each verdict change, to keep pages light. The header names the target.</div>
+<div class="note"><b>Limits</b>Both targets are virtual machines; the Arm one is emulated, not a physical board. Sampling can miss waits shorter than the interval, which is why <code>NO_INHERIT</code> reads channel flags instead.</div>
+</section></main>
+<footer><div class="wrap">unsnarl · MIT · generated from target evidence by scripts/build_site.py</div></footer>
+</body></html>

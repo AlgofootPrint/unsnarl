@@ -23,7 +23,7 @@ Unsnarl reads every thread's kernel blocking state through QNX procfs (the same 
 | `STUCK_BEHIND` | Blocked on a deadlocked set without being in the cycle. | critical |
 | `INVERSION` | A waiter outranks the busy thread at the end of its blame chain. | critical |
 | `LOST_REPLY` | REPLY-blocked on a server whose threads have all gone back to RECEIVE. The server received the message and never called `MsgReply()`. | warning |
-| `LATENT_CYCLE` | The send graph accumulated over time contains a cycle (send-hierarchy violation). | warning |
+| `LATENT_CYCLE` | The send graph accumulated over time contains a cycle (send-hierarchy violation). Sends made by `procnto` itself are left out: it calls file systems to load programs while they call it for memory, by design. | warning |
 | `RANK_VIOLATION` | A send goes down or sideways in a declared hierarchy (`lab/ranks.conf`). | warning |
 | `NO_INHERIT` | A client was seen calling a server on a `_NTO_CHF_FIXED_PRIORITY` channel while outranking it. The kernel will not lift the server, so any mid-priority load can starve the client. Read from the channel's flags (`DCMD_PROC_CHANNELS`) and remembered once seen, so it does not depend on catching the starvation in a sample. | warning |
 | `LONG_BLOCK` | Blocked on the same target for longer than a threshold (`-l`, default 2 s). REPLY waits on a channel created with `_NTO_CHF_UNBLOCK` (resource managers that hold requests on purpose, like a console read) are exempt. With `-c ms`, CONDVAR and SEM waits longer than that are reported too (off by default: idle worker pools wait on condvars forever). | warning |
@@ -34,7 +34,7 @@ The model is in [docs/ANALYSIS.md](docs/ANALYSIS.md). In short, the deadlocked s
 ## Quick verify (no QNX needed, about 1 minute)
 
 ```sh
-make test                                              # build the portable analyser, run 17 fixtures + 4 tamper drills
+make test                                              # build the portable analyser, run 18 fixtures + 4 tamper drills
 python3 host/unsnarl.py verify docs/samples/deadlock.ndjson   # recompute every verdict independently
 python3 host/unsnarl.py live --replay docs/samples/deadlock.ndjson   # open http://127.0.0.1:8765
 ```
@@ -42,7 +42,7 @@ python3 host/unsnarl.py live --replay docs/samples/deadlock.ndjson   # open http
 `make test` runs the C analyser (`src/analyse.c`) and a **second, independent implementation** in Python (`host/unsnarl.py`, standard library only, no shared code) on every fixture. It checks that they agree record by record and that each verdict matches `tests/expected.json`. It then forges, deletes or edits evidence and checks that `verify` rejects each one. Expected output:
 
 ```
-17/17 fixtures pass
+18/18 fixtures pass
 tamper drill                 caught
   verdict forged to OK       yes
   one finding deleted        yes
@@ -123,10 +123,16 @@ Being exact about this matters more than sounding complete.
 | Reports and dashboard render at 1440 px and 390 px | **Verified** from headless-browser screenshots (`docs/img/`) |
 | Fixtures in `tests/fixtures/` and `docs/samples/` | **Synthetic.** Hand-modelled thread tables labelled `source=fixture`, not target captures |
 | Live capture, `/dev/unsnarl`, `knotlab` behaviour on QNX 8.0 | **Captured on target:** see `evidence/` once recorded with `run-scenario.sh` (frames are labelled `source=procfs` and carry real `capture_us`) |
-| Lab scenarios on QNX 8.0 x86_64 (QEMU, 8 vCPU), 20 ms sampling, 1000 frames each | **Measured:** `healthy` and `inherit` 1000/1000 `OK`; `mutex` 1000/1000 `DEADLOCK`; `deadlock` reached `DEADLOCK` after a latent-cycle warning; `inversion` raised `NO_INHERIT` in 1000/1000 frames and `INVERSION` in 219; every frame re-derived identically by the host (7000/7000) |
-| Unscoped watch of the whole QNX 8.0 image, 60 s | **Measured:** 600/600 `OK` after two fixes (procnto's prio-0 idle threads were blamed for inversions; resource-manager reads were timed as lost replies). Before the fixes the same system gave 594 false-alarm frames |
-| Same scenarios on QNX 8.0 **aarch64le** (QEMU `virt`, 4 emulated Cortex-A57), `scripts/arm/run-arm.sh` | **Measured:** `healthy`/`inherit` 1000/1000 `OK`; `mutex` 1000/1000 `DEADLOCK`; `deadlock` warned 7.9 s before the `DEADLOCK`; `inversion` `NO_INHERIT` in 1000/1000 frames and `INVERSION` in 58 (UI round trip 71-80 ms vs 20 ms with inheritance); whole Arm system 300/300 `OK`; `/dev/unsnarl` served a report; 7300/7300 frames re-derived identically on the host |
-| Deadlock planted in the full system | **Measured:** 269 threads per frame, `LATENT_CYCLE` at 3.3 s, `DEADLOCK` at 12.0 s, no finding named a non-lab process, 600/600 verified |
+| Lab scenarios on QNX 8.0 x86_64 (QEMU/KVM, 8 vCPU), 20 ms sampling, 1000 snapshots each | **Measured:** `healthy` and `inherit` 1000/1000 `OK`; `mutex` 1000/1000 `DEADLOCK`; `deadlock` raised `LATENT_CYCLE` at 0.6 s and `DEADLOCK` at 7.7 s; `inversion` raised `NO_INHERIT` in 1000/1000 snapshots and `INVERSION` in 96, and the UI's round trip was 117.6 ms against 20.1 ms with inheritance |
+| Same scenarios on QNX 8.0 **aarch64le** (QEMU `virt`, 4 emulated Cortex-A57), `scripts/arm/run-arm.sh` | **Measured:** same verdicts: `healthy`/`inherit` `OK`, `mutex` `DEADLOCK`, `deadlock` warned at 0.7 s and locked at 7.8 s, `inversion` `NO_INHERIT` 1000/1000 and `INVERSION` in 110 (UI 200.5 ms against 20.3 ms); `/dev/unsnarl` served a report |
+| Unscoped watch of the whole QNX 8.0 x86_64 image, 60 s, under SSH copies and disk writes | **Measured:** 598 `OK` and 2 `INCOMPLETE` (a system mutex whose owner could not be read). Before three fixes the same system gave 594 false-alarm snapshots out of 600: procnto's prio-0 idle threads blamed for inversions, resource-manager reads timed as lost replies, and procnto's own program loading counted as a send cycle |
+| Unscoped watch of the whole aarch64le system, 30 s | **Measured:** 300/300 `OK` |
+| Deadlock planted among all system processes (about 269 threads) | **Measured:** `LATENT_CYCLE` at 3.2 s, `DEADLOCK` at 11.8 s; every finding pointed at lab processes. A later watch also found the planted processes still deadlocked after the run, because the cleanup had not killed them |
+| All of the above | **Re-verified:** 15500/15500 snapshots re-derived identically by the host implementation. The evidence is in `docs/site/data/` and CI re-checks it |
+
+## Captured runs (site)
+
+`docs/site/index.html` lists every recorded run for both targets; each opens the dashboard on the real snapshots. Rebuild it with `python3 scripts/build_site.py --import-evidence` after recording with `scripts/run-scenario.sh` (x86_64) and `scripts/arm/run-arm.sh` (aarch64le).
 
 ## Limitations
 

@@ -17,6 +17,7 @@ produced on the target can be checked by someone who does not trust the target.
 Standard library only.
 """
 import argparse
+import gzip
 import json
 import os
 import re
@@ -32,6 +33,7 @@ ROOT = os.path.dirname(HERE)
 WAITING = {"SEND", "REPLY", "MUTEX", "JOIN"}
 SYNC = {"CONDVAR", "SEM"}            # waits with no single owner: timed, never in the graph
 CHF_FIXED_PRIORITY = 0x0001          # _NTO_CHF_FIXED_PRIORITY: receivers do not inherit
+PROCNTO_PID = 1                      # the kernel + process manager
 CHF_UNBLOCK = 0x0002                 # _NTO_CHF_UNBLOCK: server is built to hold requests
 STATES = ["UNKNOWN", "RUNNING", "READY", "RECEIVE", "SEND", "REPLY", "MUTEX", "JOIN",
           "CONDVAR", "SEM", "NANOSLEEP", "SIGWAIT", "INTR", "STOPPED", "OTHER"]
@@ -125,6 +127,8 @@ class History:
         th = snap["threads"]
         for t in th:
             if t["state"] not in ("SEND", "REPLY") or t["on_pid"] == t["pid"]:
+                continue
+            if t["pid"] == PROCNTO_PID:      # procnto's sends to servers are QNX's design
                 continue
             e = next((e for e in self.pedges if e["from"] == t["pid"] and e["to"] == t["on_pid"]), None)
             if e is None:
@@ -387,7 +391,11 @@ def cmd_analyse(a):
 
 
 def load_ndjson(path_or_lines):
-    lines = open(path_or_lines, encoding="utf-8") if isinstance(path_or_lines, str) else path_or_lines
+    if isinstance(path_or_lines, str):
+        opener = gzip.open if path_or_lines.endswith(".gz") else open
+        lines = opener(path_or_lines, "rt", encoding="utf-8")
+    else:
+        lines = path_or_lines
     out = []
     for i, line in enumerate(lines, 1):
         line = line.strip()
@@ -448,22 +456,27 @@ def _asset(name):
         return f.read()
 
 
-def build_payload(recs, label):
+def build_payload(recs, label, every=1, target=None):
+    """Every record is re-verified; with every=N only every Nth frame is embedded
+    (plus each frame whose verdict changes and the last one), to keep pages small."""
     res = verify_records(recs)
     hist = None
-    frames = []
-    for r, v in zip(recs, res):
-        if "_bad" in r:
-            continue
+    frames, prev = [], None
+    good = [(i, r, v) for i, (r, v) in enumerate(zip(recs, res)) if "_bad" not in r]
+    for k, (i, r, v) in enumerate(good):
         if hist is None:
             cfg = r.get("config", {})
-            hist = History(cfg.get("long_block_ms", 2000), cfg.get("ranks", {}))
-        _, paths = analyse({"ts_ns": r["ts_ns"], "threads": r["threads"]}, hist)
-        frames.append({"ts_ns": r["ts_ns"], "source": r.get("source"), "capture_us": r.get("capture_us", 0),
-                       "threads": r["threads"], "report": r["report"], "paths": paths, "verified": v["ok"],
-                       "ranks": r.get("config", {}).get("ranks", {})})
-    return {"label": label, "frames": frames, "verified": sum(1 for v in res if v["ok"]), "total": len(res),
-            "generated": time.strftime("%Y-%m-%d %H:%M:%S")}
+            hist = History(cfg.get("long_block_ms", 2000), cfg.get("ranks", {}), cfg.get("sync_block_ms", 0))
+        _, paths = analyse({"ts_ns": r["ts_ns"], "threads": r["threads"], "channels": r.get("channels", [])}, hist)
+        verdict = r["report"]["verdict"]
+        keep = every <= 1 or k % every == 0 or verdict != prev or k == len(good) - 1
+        prev = verdict
+        if keep:
+            frames.append({"n": i + 1, "ts_ns": r["ts_ns"], "source": r.get("source"), "capture_us": r.get("capture_us", 0),
+                           "threads": r["threads"], "report": r["report"], "paths": paths, "verified": v["ok"],
+                           "ranks": r.get("config", {}).get("ranks", {})})
+    return {"label": label, "target": target, "frames": frames, "verified": sum(1 for v in res if v["ok"]),
+            "total": len(res), "generated": time.strftime("%Y-%m-%d %H:%M:%S")}
 
 
 def render(payload, live=False):
@@ -476,7 +489,7 @@ def render(payload, live=False):
 
 def cmd_report(a):
     recs = load_ndjson(a.log)
-    payload = build_payload(recs, a.label or os.path.basename(a.log))
+    payload = build_payload(recs, a.label or os.path.basename(a.log), a.every, a.target)
     with open(a.o, "w", encoding="utf-8", newline="\n") as f:
         f.write(render(payload))
     print("wrote %s (%d frames, %d/%d independently re-verified)" % (a.o, len(payload["frames"]), payload["verified"], payload["total"]))
@@ -650,6 +663,8 @@ def main(argv=None):
     p.add_argument("-c", type=int, default=0, help="also report CONDVAR/SEM waits longer than this many ms (default off)")
     p = sp.add_parser("verify"); p.add_argument("log")
     p = sp.add_parser("report"); p.add_argument("log"); p.add_argument("-o", default="unsnarl-report.html"); p.add_argument("--label")
+    p.add_argument("--every", type=int, default=1, help="embed every Nth frame (all frames are still verified)")
+    p.add_argument("--target", help="target description shown in the header, e.g. 'QNX 8.0 aarch64le'")
     p = sp.add_parser("live"); p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--replay", help="feed a recorded NDJSON file at its original pace instead of stdin")
     p.add_argument("--speed", type=float, default=1.0)

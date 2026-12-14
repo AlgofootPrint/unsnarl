@@ -62,10 +62,13 @@ header.top .wrap{display:flex;align-items:center;gap:18px;height:var(--head)}
 /* timeline: right under the verdict, pinned under the header while scrolling */
 .timeline.panel{position:sticky;top:calc(var(--head) + 8px);z-index:4;padding:12px 18px;margin:0 0 16px;background:rgba(255,255,255,.88);backdrop-filter:blur(14px) saturate(1.3)}
 .tl-row{display:flex;align-items:center;gap:14px}
+.tl-row .btn,.tl-frame{flex:none;white-space:nowrap}
+.tgt-sm{display:none}
+.ticks.dense{gap:1px}
 .tl-label{font:600 11px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--cyan);white-space:nowrap}
 .tl-frame{font:500 12px/1 var(--mono);color:var(--ink-2);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:15ch}
-.ticks{flex:1;display:flex;gap:2px;height:34px;align-items:stretch;cursor:ew-resize;touch-action:none;user-select:none}
-.tick{flex:1;min-width:2px;border:0;padding:0;background:rgba(11,148,104,.28);border-radius:2px;cursor:inherit;transition:transform var(--t-fast) var(--ease)}
+.ticks{flex:1;min-width:0;display:flex;gap:2px;height:34px;align-items:stretch;cursor:ew-resize;touch-action:none;user-select:none}
+.tick{flex:1;min-width:1px;border:0;padding:0;background:rgba(11,148,104,.28);border-radius:2px;cursor:inherit;transition:transform var(--t-fast) var(--ease)}
 .tick.RISK,.tick.INCOMPLETE{background:rgba(230,150,20,.62)} .tick.DEADLOCK,.tick.INVERSION{background:var(--crit)}
 .tick.cur{outline:2px solid var(--ink);outline-offset:1px;transform:scaleY(1.18)}
 .tick:hover{transform:scaleY(1.12)}
@@ -147,6 +150,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
   .stat{min-width:0}
 }
 @media (max-width:560px){
+  .tgt-sm:not([hidden]){display:inline-block;margin:10px 0 0;font:600 11px/1.4 var(--mono);letter-spacing:.08em;color:var(--cyan);border:1px solid var(--line);border-radius:999px;padding:5px 10px;background:#fff}
   .wrap{padding:0 14px}
   header.top .wrap{gap:10px}
   .chip.hide-sm{display:none}
@@ -178,6 +182,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
   <a class="brand" href="#" aria-label="Unsnarl home"><!--__MARK__--><span>unsnarl</span><small>for QNX</small></a>
   <span class="spacer"></span>
   <span class="chip" id="mode"><span class="dot"></span><span id="modeText">replay</span></span>
+  <span class="chip hide-sm" id="tgt" hidden></span>
   <span class="chip hide-sm" id="src">source —</span>
   <span class="chip" id="ver" title="Every frame's verdict was recomputed by the independent host implementation">re-verified —</span>
 </div></header>
@@ -188,6 +193,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-betw
       <div class="eyebrow" id="eyebrow">Wait-for graph · frame —</div>
       <h1 id="vword">—</h1>
       <p class="lede" id="vlede">Waiting for data.</p>
+      <p class="tgt-sm" id="tgtSm" hidden></p>
     </div>
     <div class="stats">
       <div class="stat"><b id="sThreads">–</b><span>threads</span></div>
@@ -463,7 +469,8 @@ function draw(){
   $("verdict").className = "verdict v-" + r.verdict;
   $("vword").textContent = (COPY[r.verdict]||{w:r.verdict}).w;
   $("vlede").textContent = (COPY[r.verdict]||{l:""}).l;
-  $("eyebrow").textContent = `Wait-for graph · frame ${cur+1} of ${frames.length} · t = ${((fr.ts_ns - frames[0].ts_ns)/1e9).toFixed(2)} s`;
+  const fn = fr.n || cur+1, ft = (DATA && DATA.total) || frames.length;
+  $("eyebrow").textContent = `Wait-for graph · snapshot ${fn} of ${ft} · t = ${((fr.ts_ns - frames[0].ts_ns)/1e9).toFixed(2)} s`;
   $("sThreads").textContent = fr.threads.length; $("sWaiting").textContent = r.waiting; $("sDead").textContent = r.deadlocked;
   $("sCap").textContent = fr.capture_us ? fr.capture_us : "n/a";
   $("src").textContent = "source " + (fr.source||"?");
@@ -607,7 +614,8 @@ function drawTicks(){
   $("ticks").innerHTML = frames.slice(start).map((f,j)=>{const i=start+j; return `<button class="tick ${f.report.verdict}${i===cur?" cur":""}" data-i="${i}" tabindex="-1" title="frame ${i+1}: ${f.report.verdict}"></button>`}).join("");
   $("ticks").setAttribute("aria-valuemax", frames.length); $("ticks").setAttribute("aria-valuenow", cur+1);
   $("ticks").setAttribute("aria-valuetext", `frame ${cur+1} of ${frames.length}: ${frames[cur].report.verdict}`);
-  $("tlFrame").textContent = `frame ${cur+1}/${frames.length}`;
+  $("ticks").classList.toggle("dense", frames.length > 150);
+  $("tlFrame").textContent = `snapshot ${frames[cur].n || cur+1}/${(DATA && DATA.total) || frames.length}`;
 }
 let tickStart = 0, scrubbing = false;
 function scrubTo(clientX){
@@ -639,6 +647,7 @@ document.addEventListener("keydown", e=>{
   if(e.target.closest && e.target.closest("input,textarea")) return;
   if(e.key==="ArrowLeft") $("prev").click(); else if(e.key==="ArrowRight") $("next").click(); else if(e.key==="f") $("follow").click(); else if(e.key==="Escape"){sel=null; draw();}
 });
+if(DATA && DATA.target){ $("tgt").textContent = DATA.target; $("tgt").hidden = false; $("tgtSm").textContent = DATA.target; $("tgtSm").hidden = false; }
 if(DATA && DATA.generated) $("foot").textContent = `unsnarl · ${DATA.label} · generated ${DATA.generated} · MIT`;
 draw();
 if(LIVE){

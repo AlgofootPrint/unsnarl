@@ -105,6 +105,13 @@ def main():
             T(KER, 3, "RECEIVE", 10, chid=1)]
     write("idle_kernel", [(0, kern, [(KER, 1, 0xa)])], "bash calls procnto; prio-0 idle threads are not to blame")
 
+    # ... and procnto loading a program from disk while the disk driver asks procnto for memory
+    DISK = 4113
+    NAMES[DISK] = "devb-eide"
+    load = [T(KER, 5, "REPLY", 10, on_pid=DISK, chid=1), T(DISK, 1, "RECEIVE", 21, chid=1),
+            T(DISK, 2, "REPLY", 21, on_pid=KER, chid=1), T(KER, 3, "RECEIVE", 10, chid=1)]
+    write("kernel_io", [(0, load), (100, load)], "procnto <-> devb-eide traffic is QNX's design, not a latent cycle")
+
     # condition-variable waits: timed only when asked (-c), since idle pools wait forever
     cv = [T(CAM, 1, "SIGWAIT", 10), T(CAM, 2, "CONDVAR", 10), T(CAM, 3, "SEM", 10)]
     write("condvar", [(0, cv), (1000, cv), (2500, cv)], "threads parked on a condvar and a semaphore for 2.5 s, -c 2000")

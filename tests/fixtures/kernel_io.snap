@@ -1,0 +1,12 @@
+# unsnarl fixture: procnto <-> devb-eide traffic is QNX's design, not a latent cycle
+# synthetic (hand-modelled), not a target capture
+@snap ts_ms=0 source=fixture
+T pid=1 tid=5 name=procnto-smp-instr prio=10 rprio=10 state=REPLY on_pid=4113 on_tid=0 on_chid=1
+T pid=4113 tid=1 name=devb-eide prio=21 rprio=21 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+T pid=4113 tid=2 name=devb-eide prio=21 rprio=21 state=REPLY on_pid=1 on_tid=0 on_chid=1
+T pid=1 tid=3 name=procnto-smp-instr prio=10 rprio=10 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+@snap ts_ms=100 source=fixture
+T pid=1 tid=5 name=procnto-smp-instr prio=10 rprio=10 state=REPLY on_pid=4113 on_tid=0 on_chid=1
+T pid=4113 tid=1 name=devb-eide prio=21 rprio=21 state=RECEIVE on_pid=0 on_tid=0 on_chid=1
+T pid=4113 tid=2 name=devb-eide prio=21 rprio=21 state=REPLY on_pid=1 on_tid=0 on_chid=1
+T pid=1 tid=3 name=procnto-smp-instr prio=10 rprio=10 state=RECEIVE on_pid=0 on_tid=0 on_chid=1

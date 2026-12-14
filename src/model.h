@@ -24,6 +24,7 @@
 #define US_MAX_HAZARDS  256     /* remembered no-inheritance channels */
 
 #define US_CHF_FIXED_PRIORITY 0x0001u   /* = _NTO_CHF_FIXED_PRIORITY: no priority inheritance */
+#define US_PROCNTO_PID        1         /* the kernel + process manager */
 #define US_CHF_UNBLOCK        0x0002u   /* = _NTO_CHF_UNBLOCK: server is built to hold requests */
 
 /* Thread states we distinguish. Names match QNX pidin vocabulary. */

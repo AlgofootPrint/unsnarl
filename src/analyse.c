@@ -224,10 +224,16 @@ static int rank_of(const us_history_t *h, const char *name)
 
 static void update_history(const us_snapshot_t *s, us_history_t *h)
 {
-    /* process-level send edges */
+    /* process-level send edges. procnto (always pid 1) is left out as a
+     * sender: its process-manager threads call file systems and drivers to
+     * load programs while those same servers call procnto for memory. That is
+     * QNX's own design, not an application breaking the send hierarchy (seen
+     * as procnto <-> devb-eide on a real 8.0 system). Deadlock detection still
+     * includes procnto's waits. */
     for (int i = 0; i < s->nthreads; i++) {
         const us_thread_t *t = &s->t[i];
         if (!(t->state == ST_SEND || t->state == ST_REPLY) || t->on_pid == t->pid) continue;
+        if (t->pid == US_PROCNTO_PID) continue;
         int e;
         for (e = 0; e < h->npedges; e++)
             if (h->pedges[e].from_pid == t->pid && h->pedges[e].to_pid == t->on_pid) break;
